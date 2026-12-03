@@ -30,15 +30,18 @@ python scripts/evaluate.py --policies greedy rollout pomcp --episodes 200 --jobs
 
 ### Running on FarmShare
 
-Long sweeps use every core for minutes to hours. On Stanford FarmShare, run them as a batch job instead of on the login node:
+Long sweeps use every core for minutes to hours. On Stanford FarmShare ([docs](https://docs.farmshare.stanford.edu/docs/connecting/)), run them as Slurm batch jobs:
 
 ```bash
-ssh <sunet>@login.farmshare.stanford.edu   # check the FarmShare docs for the current login host
+ssh <sunet>@login.farmshare.stanford.edu        # SUNet password + Duo; SSH keys aren't supported
 git clone https://github.com/nicolewongbiz/cs238.git && cd cs238 && git checkout hazards
-module avail python   # load a Python >= 3.10 module if the system python is older
-python3 -m venv .venv && source .venv/bin/activate && pip install -e '.[dev]'
-sbatch scripts/farmshare/pareto.sbatch 500   # results/slurm-<job>.out, results/pareto_hazard0.15.*
+python3 -m venv .venv && source .venv/bin/activate && pip install -e '.[dev]'   # system python3 is 3.12
+sbatch scripts/farmshare/pareto.sbatch 500      # normal partition, 2 h; log in results/slurm-<job>.out
+squeue -u $USER                                 # check on it
 ```
+
+Copy results back from your laptop through the transfer host:
+`scp '<sunet>@dtn.farmshare.stanford.edu:cs238/results/pareto_hazard0.15.*' report/figures/`
 
 Results don't depend on the number of workers, so a FarmShare run reproduces local numbers exactly for the same seed and episode count. Inside Slurm, pass `--jobs $SLURM_CPUS_PER_TASK`, because `--jobs 0` counts every core on the node.
 

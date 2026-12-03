@@ -5,7 +5,8 @@
 #SBATCH --job-name=rover-pareto
 #SBATCH --cpus-per-task=16
 #SBATCH --mem=8G
-#SBATCH --time=03:00:00
+#SBATCH --partition=normal
+#SBATCH --time=02:00:00
 #SBATCH --output=results/slurm-%j.out
 set -euo pipefail
 EPISODES="${1:-500}"
