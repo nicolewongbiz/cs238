@@ -1,22 +1,21 @@
 \documentclass[conference]{IEEEtran}
 
 \usepackage{amsmath}
+\usepackage{amssymb}
 \usepackage{graphicx}
 \usepackage{booktabs}
 \usepackage{url}
 \usepackage{cite}
-\usepackage{xcolor}
 \usepackage{cleveref}
 
 % Figures live in report/figures/ in the repo; on Overleaf, upload them to figures/.
 \graphicspath{{report/figures/}{figures/}}
 
-% Final report: 4-6 pages, conference style (https://aa228.stanford.edu/final-project/),
-% IEEE conference template. The prose must be in our own words: every TODO is
-% ours to write. The gray outline bullets are facts and numbers to cover
-% (full tables in README.md, explanations in docs/walkthrough.md); replace them
-% with prose and delete them before submitting.
-\newenvironment{outline}{\color{gray}\small\begin{itemize}\setlength{\itemsep}{0pt}}{\end{itemize}}
+% Final report, IEEE conference template, 4-6 pages
+% (https://aa228.stanford.edu/final-project/). Drafted with AI help, which course
+% staff allow as long as we understand the work; staff may call on either of us
+% to explain any part. Every number comes from README.md; docs/walkthrough.md
+% explains every design choice. Check the group contributions before submitting.
 
 \begin{document}
 
@@ -35,13 +34,7 @@ tamiro@stanford.edu}
 \maketitle
 
 \begin{abstract}
-TODO
-\begin{outline}
-\item Problem: rover maximizing science under a finite battery and uncertain terrain; POMDP
-\item Model: RockSample(7,8) + battery budget + hidden safe/rough/trap terrain
-\item Method: exact factored belief; rollout planner with CVaR or chance-constrained scoring; SARSOP reference
-\item Results: with hazards, rollout halves mission failures vs.\ a hazard-aware heuristic (14.4\% vs.\ 26.6\%) at equal science; risk aversion lowers failures to 11.6\% at a science cost; rollout's lead over greedy grows from $+0.5$ to $+5.9$ as the sensor degrades; with a tight battery, rollout closes 77\% of the gap to optimal
-\end{outline}
+A planetary rover has to decide which sites to investigate, when a measurement is worth its cost, and when exploring further risks losing the vehicle. We study this trade-off as a partially observable Markov decision process (POMDP) built on the RockSample(7,8) benchmark, extended with a finite battery and hidden terrain that is safe, rough, or a trap that immobilizes the rover. We maintain an exact factored belief, compare hand-designed baselines, use SARSOP as a near-optimal reference where it is tractable, and develop an online rollout planner whose action scores can be risk-neutral, CVaR, or chance-constrained. Making the risk-averse planner behave sensibly took four changes: computing the immediate risk of each step exactly, a paired switching rule against the base policy, a return-home option, and simulating to the true mission deadline. Over 500 paired missions per setting, rollout cuts mission failures by 12--16 percentage points relative to a hazard-aware heuristic at nearly equal science. Explicit risk aversion helps only on dangerous terrain, where a chance constraint lowers failures from 24.8\% to 17.4\% at a cost in science, and it consistently beats CVaR.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -51,110 +44,103 @@ POMDP, risk-aware planning, rollout, CVaR, chance constraints, planetary rovers
 %===========================================
 \section{Introduction}
 %===========================================
-TODO
-\begin{outline}
-\item Motivation: a rover far from Earth must choose sites, measurements and routes autonomously; scientific value is hidden until measured; terrain can immobilize it; energy is limited
-\item Why sequential: each action changes position, energy and knowledge; observations change which later actions are worth taking
-\item Why partially observable: hidden rock value, hidden terrain class, noisy sensors
-\item Contributions:
-  \begin{itemize}
-  \item RockSample(7,8) extended with a battery and hidden terrain hazards with noisy scans
-  \item exact factored belief; fair heuristic baselines; SARSOP near-optimal reference
-  \item risk-aware rollout (CVaR, chance constraint) and the fixes needed to make it work
-  \item experiments: sensor noise, battery budget (incl.\ vs.\ SARSOP), science vs.\ failure frontier
-  \end{itemize}
-\end{outline}
+A rover far from Earth cannot wait for operators to approve every move. It must choose where to drive, which targets to inspect, and when to head back, using sensors that are noisy and terrain it can only partly see. The scientific value of a site is unknown until it is measured, soft or hazardous ground can end a mission, and every action spends energy. These pressures pull in opposite directions: visiting more sites yields more science but exposes the rover to more terrain and drains its battery.
+
+The problem is sequential, because each action changes the rover's position, remaining energy, and knowledge, and what it learns changes which later actions are worth taking. It is partially observable, because rock value and terrain class are hidden and only revealed by imperfect measurements or by driving onto a cell. This makes it a natural POMDP~\cite{Kochenderfer2022}.
+
+We build on RockSample~\cite{Smith2004}, a standard benchmark in which a rover samples rocks of unknown value using a distance-dependent sensor, and add the two sources of risk from our proposal: a battery budget and hidden terrain hazards. Our contributions are:
+\begin{itemize}
+\item an extended RockSample(7,8) with a battery and hidden safe/rough/trap terrain observed through noisy scans, with an exact factored belief;
+\item fair heuristic baselines and a near-optimal SARSOP~\cite{Kurniawati2008} reference where the state space allows it;
+\item a risk-aware rollout planner with CVaR and chance-constrained scoring, together with the changes needed to make it work;
+\item experiments on sensor noise, battery budget (including against SARSOP), and the science versus failure-rate trade-off across hazard levels.
+\end{itemize}
 
 %===========================================
 \section{Related Work}
 %===========================================
-TODO
-\begin{outline}
-\item RockSample benchmark~\cite{Smith2004}: rover with hidden rock values and a distance-dependent sensor
-\item SARSOP~\cite{Kurniawati2008}: point-based offline solver; samples beliefs reachable under near-optimal behavior; our reference
-\item Rollout algorithms~\cite{Bertsekas1997}: improve a base policy by one-step lookahead
-\item Multi-policy (parallel) rollout~\cite{Chang2004}: score several base policies; basis of our return-home option
-\item POMCP~\cite{Silver2010}: Monte Carlo tree search over histories
-\item CVaR~\cite{Rockafellar2000}: risk measure, mean of the worst $\alpha$-fraction of outcomes
-\item Constrained POMDP planning~\cite{Lee2018}: mission-level cost constraints; contrast with our per-decision chance constraint
-\item Textbook~\cite{Kochenderfer2022}: POMDPs, belief updates, rollout, MCTS
-\end{outline}
+RockSample was introduced by Smith and Simmons~\cite{Smith2004} to evaluate heuristic search value iteration; its published RockSample(7,8) instance has 12,545 states and is a common test for POMDP solvers. SARSOP~\cite{Kurniawati2008} is a point-based offline solver that represents the value function with alpha vectors and focuses its backups on beliefs reachable under near-optimal behavior, using upper and lower bounds to decide where to search. It scales to RockSample(7,8) but not to the much larger models produced by our extensions.
+
+Online planners instead decide from the current belief by simulation. Rollout algorithms~\cite{Bertsekas1997} improve a base policy by one-step lookahead, and parallel rollout~\cite{Chang2004} extends this to several base policies, which is the idea behind our return-home option. POMCP~\cite{Silver2010} applies Monte Carlo tree search to histories and looks many steps ahead, at a much higher computational cost.
+
+For risk, conditional value-at-risk (CVaR)~\cite{Rockafellar2000} scores an outcome distribution by the mean of its worst $\alpha$-fraction. Constrained POMDP planning, such as the Monte Carlo tree search method of Lee et al.~\cite{Lee2018}, bounds the expected cost of a whole mission. Our chance constraint is simpler: it bounds the estimated probability of mission failure at each decision, which is easy to implement on top of rollout but gives no mission-level guarantee.
 
 %===========================================
 \section{Problem Formulation}
 %===========================================
-TODO
-\begin{outline}
-\item Base RockSample(7,8): $7\times 7$ grid, start $(0,3)$, 8 rocks good/bad (prior 0.5), $\gamma = 0.95$, 12,545 states
-\item Actions: N/S/E/W, sample, check$_i$; rewards $+10$ good sample, $-10$ bad sample, $+10$ exit east (return to base), $-100$ illegal action
-\item Sensor: check$_i$ correct with probability $\tfrac{1}{2}(1 + 2^{-d/d_0})$, $d$ = distance to rock, $d_0 = 20$
-\item Battery: move/check cost 1, sample 2; an action the battery can't pay for strands the rover ($-100$); battery observed
-\item Hazards: each free cell hazardous w.p.\ 0.15; a hazardous cell is a trap w.p.\ 0.3, otherwise rough; trap immobilizes ($-100$); rough costs extra energy
-\item Observations: every move reveals hazardous/safe for the cell entered; 4 scan actions read a neighbouring cell, 90\% accurate, can't tell rough from trap
-\item Failure: rover does not return to base (stranded, trapped, or still out at 200 steps)
-\end{outline}
+\textbf{State and actions.} The rover moves on a $7\times7$ grid starting at $(0,3)$. The state is $s = (x, e, g, h)$: position $x$, battery level $e$, rock values $g \in \{0,1\}^8$ (good or bad, prior $0.5$ each) for eight rocks at known positions, and a terrain class $h_c \in \{\text{safe}, \text{rough}, \text{trap}\}$ for every cell $c$. The actions are the four moves, \emph{sample} (the rock under the rover), \emph{check}$_i$ for each rock, and, when hazards are enabled, four \emph{scan} actions that inspect a neighbouring cell.
+
+\textbf{Rewards.} Sampling a good rock gives $+10$ (the rock then becomes bad), sampling a bad rock $-10$, and driving off the east edge returns the rover to base for $+10$ and ends the mission. Illegal actions (driving into a wall, sampling empty ground) give $-100$. The discount factor is $\gamma = 0.95$ and a mission lasts at most 200 steps.
+
+\textbf{Rock sensor.} A check of rock $i$ at distance $d$ reports its true value with probability
+\begin{equation}
+P(\text{correct}) = \tfrac{1}{2}\left(1 + 2^{-d/d_0}\right), \qquad d_0 = 20,
+\label{eq:sensor}
+\end{equation}
+so readings are nearly perfect next to the rock and approach a coin flip far away.
+
+\textbf{Battery.} Moves and checks cost one unit of energy, sampling two. If the battery cannot pay for an action, the rover is stranded: the action does not happen, the mission ends with $-100$. The battery level is observed.
+
+\textbf{Terrain hazards.} Each cell other than the start and the rock cells is hazardous with prior probability $0.15$ (we also test $0.1$ and $0.25$), and a hazardous cell is a trap with probability $0.3$, otherwise rough. Classes are fixed for the mission. Entering a trap immobilizes the rover ($-100$); crossing rough terrain costs extra energy. Every move reveals whether the cell entered is hazardous, and a scan reports whether a neighbouring cell is hazardous with $90\%$ accuracy, without distinguishing rough from trap.
+
+\textbf{Failure.} A mission fails if the rover does not return to base: it is stranded, trapped, or still out after 200 steps. Our two main metrics are the \emph{failure rate} and \emph{science}, the sample reward collected per mission ($10$ per good sample minus $10$ per bad sample).
 
 %===========================================
 \section{Methods}
 %===========================================
 
-\subsection{Belief}
-TODO
-\begin{outline}
-\item Position and battery observed; rocks and cells independent, each observation informs one of them
-\item Exact factored belief: $P(\text{good})$ per rock; $P(\text{hazard})$, $P(\text{trap})$ per cell
-\item Bayes update for checks and scans; entering a cell reveals it ($P(\text{trap}) = 0$ once survived)
-\end{outline}
+\subsection{Exact Factored Belief}
+Position and battery are observed, the hidden quantities are independent a priori, and each observation informs a single rock or cell. The belief therefore factors exactly into one probability $p_i = P(g_i = \text{good})$ per rock and, per cell, $q_c = P(h_c \neq \text{safe})$ and $t_c = P(h_c = \text{trap})$. A check with likelihood $L = P(o \mid \text{good})$ updates
+\begin{equation}
+p_i' = \frac{L\, p_i}{L\, p_i + (1 - L)(1 - p_i)},
+\label{eq:bayes}
+\end{equation}
+and a scan updates $q_c$ the same way with $L$ given by the scan accuracy. Because scans cannot tell rough from trap, $t_c = 0.3\, q_c$ until the rover enters the cell; entering reveals $q_c \in \{0, 1\}$, and surviving sets $t_c = 0$.
 
-\subsection{Baselines and Reference}
-TODO
-\begin{outline}
-\item Nearest-target (ignores the sensor) and greedy expected value (check uncertain rocks, then chase the best one)
-\item Greedy-battery: greedy plus a return-home rule; never strands
-\item Greedy-cautious: lower-trap-risk moves, scans an uncertain cell before entering
-\item SARSOP: base model (300 s solve, bounds $[20.92, 24.76]$); $5\times 5$ map with the battery in the state
-\end{outline}
+\subsection{Baselines}
+\emph{Nearest-target} ignores the sensor and samples every rock nearest-first. \emph{Greedy} checks rocks whose belief is uncertain ($0.1 < p_i < 0.9$, at most three checks each), samples a rock if $p_i > 0.5$, and otherwise drives toward the rock with the best discounted expected value. Since greedy ignores the battery and the terrain, we add two fairer baselines. \emph{Greedy-battery} only takes the greedy action if the battery left afterwards still covers the drive home, so it never strands. \emph{Greedy-cautious} also prefers moves into cells with lower trap probability and scans an uncertain cell once before entering it.
 
-\subsection{Risk-Aware Rollout Planner}
-TODO
-\begin{outline}
-\item One-step lookahead: per action, 20 worlds sampled from the belief, base policy finishes the mission; same worlds for every action (common random numbers)
-\item Scores: mean return; CVaR$_\alpha$ (mean of the worst $\alpha$-fraction); chance constraint $P(\text{fail}) \le \delta$
-\item Fixes that made it work: exact immediate risk with survival-conditioned rollouts; keep the base action unless beaten by 2 paired standard errors; return-home option; rollouts to the real mission deadline with a lost mission at full $-100$
-\item POMCP implemented; limited by Python speed (trails greedy at 1000 simulations per step)
-\end{outline}
+\subsection{SARSOP Reference}
+We export the model in the standard \texttt{.pomdp} format and solve it with SARSOP~\cite{Kurniawati2008}. On the base model, a 300\,s solve gives bounds $[20.92, 24.76]$ on the optimal value. Adding the battery multiplies the number of states by the number of battery levels, so we can include it only on a smaller RockSample(5,4) map (up to 10,001 states). Terrain hazards add a hidden class for every cell and are out of SARSOP's reach.
+
+\subsection{Rollout Planner}
+At each step the planner considers every useful action $a$ (it drops wall moves, checks of rocks it is already sure about, and similar). It samples $N = 20$ worlds from the belief, takes $a$ in each, lets the base policy finish the mission, and records the discounted return $G_k(a)$ and whether the mission failed. All actions are evaluated on the same worlds and random streams (common random numbers), so differences between actions reflect the actions rather than luck. The planner then picks the action with the best score:
+\begin{itemize}
+\item \emph{mean}: $\hat J(a) = \frac{1}{N}\sum_k G_k(a)$;
+\item \emph{CVaR}$_\alpha$: the mean of the worst $\lceil \alpha N \rceil$ returns, which judges an action by its bad outcomes;
+\item \emph{chance constraint}: the best mean among actions whose estimated failure probability is at most $\delta$, falling back to the safest action if none qualifies.
+\end{itemize}
+
+\subsection{Making Risk-Aware Rollout Work}
+\label{sec:fixes}
+Our first risk-averse planners failed roughly twice as often as the risk-neutral one. Four changes fixed this.
+
+\emph{Exact immediate risk.} The decisive question is often whether to step into a cell that might be a trap, with probability around $0.045$. With 20 sampled worlds, that cell is a trap in none of them about 40\% of the time ($0.955^{20} \approx 0.40$), so the planner often did not see the risk of its own next step, and when it did, the estimate was very noisy. We now compute that risk exactly from the belief, $p_a = t_c$ for a move into cell $c$, and simulate the rest of the mission only in worlds where the rover survives the step. The score combines both parts: $\hat J(a) = p_a R_{\text{fail}} + (1 - p_a)\frac{1}{N}\sum_k G_k(a)$, and similarly for the failure probability and CVaR.
+
+\emph{Switching rule.} A $-100$ outcome makes return estimates noisy, and taking the best of about a dozen noisy estimates mostly selects noise (the winner's curse); the planner dithered and did worse than its own base policy. It now keeps the base policy's action unless another action is better by more than two standard errors of the paired difference.
+
+\emph{Return-home option.} With one-step lookahead, every action's future is simulated with the exploring base policy, so ending the mission early was never an option, even though it is the main way to trade science for safety. Following parallel rollout~\cite{Chang2004}, the planner also scores driving home now, simulated with a cautious return-home policy.
+
+\emph{The real deadline, at full cost.} Simulated missions originally stopped after 60 steps and counted as safe, and the planner did not know how many of the mission's 200 steps remained, so stalling looked safe: at CVaR$_{0.05}$, 19 of 32 test missions timed out. The planner now counts its steps, simulates to the real deadline, and treats running out of time as a failure. That alone was not enough, because a $-100$ about 190 steps away is discounted to $100 \cdot 0.95^{190} \approx 0.006$, so a lost mission now costs its full $-100$ whenever it happens. With both changes, no planner timed out in the same test.
+
+\subsection{POMCP}
+We also implemented POMCP~\cite{Silver2010} with UCB1 action selection and rollout leaf estimates. In pure Python it affords about 1000 simulations per step, too few to beat greedy on RockSample(7,8) (\cref{tab:base}); on a $5\times5$ map its value improves steadily with more simulations (15.30 at 1000, 16.41 at 5000, toward SARSOP's 17.34), so the limit is speed rather than correctness. We did not use it for the risk experiments.
 
 %===========================================
 \section{Experiments}
 %===========================================
-TODO
-\begin{outline}
-\item Paired evaluation: mission $i$ has the same hidden world for every policy; results independent of parallelism
-\item 200--2000 missions per point; hazard runs at 500 missions on FarmShare
-\item Metrics: discounted return; science (sample reward per mission); failure rate; steps
-\item Code and data: \url{https://github.com/nicolewongbiz/cs238}
-\end{outline}
+All comparisons are paired: mission $i$ uses the same random seed for the hidden world for every policy, so policies face identical rocks and terrain mission by mission, and results do not depend on how missions are split across processes. We use 2000 missions for the cheap baselines and SARSOP, 200 for the sensor and battery sweeps, 1000 on the small battery map, and 500 for every hazard setting. Rollout planners use 20 worlds per action, greedy-cautious as the base policy with hazards and greedy-battery with a battery, and in the hazard experiments the switching rule, return-home option, and deadline treatment above. We report mean $\pm$ one standard error. Runs used a 10-core laptop and Stanford's FarmShare cluster; code and data are at \url{https://github.com/nicolewongbiz/cs238}.
 
 %===========================================
 \section{Results}
 %===========================================
-TODO
-\begin{outline}
-\item Base model (\cref{tab:base}): using the sensor matters most; rollout $+0.44 \pm 0.24$ over greedy (paired); SARSOP about 4 points higher
-\item Sensor noise (\cref{fig:sensor}): greedy collapses (17.7 $\to$ 8.4) while rollout degrades gracefully (18.2 $\to$ 14.3); SARSOP lower bounds rise steadily with sensor quality
-\item Battery on $7\times 7$: return-home rule removes all stranding; rollout $+2.1$ over greedy-battery at capacity 25
-\item Battery vs.\ SARSOP (\cref{tab:battery}): at capacity 16, optimal keeps 93\% of its unconstrained value, the heuristic loses about 3 points; rollout closes 77\% of the gap at capacity 12
-\item Hazards (\cref{fig:pareto}; 500 missions, prior 0.15): greedy 37.8\% failures, greedy-cautious 26.6\%, rollout 14.4\% at equal science (31.5 vs.\ 31.2)
-\item Frontier: rollout (mean) $\to$ chance $\delta{=}0.3$ (13.0\%, 29.0) $\to$ $\delta{=}0$ (11.8\%, 25.5) $\to$ CVaR $\alpha{=}0.5$ (11.6\%, 20.2); 2.8 points fewer failures (each rate $\pm$1.5, a modest gain) for 3--11 points of science; chance constraint gives two frontier points, CVaR one
-\item Extreme CVaR ($\alpha{=}0.05$: 19.8\%, 28.4) drifts back toward the base policy: its single worst sampled world is nearly always a failure, scores tie, and the switching rule keeps the base action
-\item Hazard priors 0.1/0.15/0.25 (\cref{fig:hazard-sweep}): rollout cuts failures by 12--16 points vs.\ greedy-cautious at every level (17.2$\to$4.2\%, 26.6$\to$14.4\%, 41.2$\to$24.8\%)
-\item Explicit risk aversion only pays on dangerous terrain: none at 0.1 (rollout (mean) dominates), with the chance constraint, about 3 points fewer failures at 0.15 and about 7 at 0.25 (24.8$\to$17.4\%, $\delta{=}0.2$), each for 6--8 points of science; chance constraint gets similar or lower failure with more science than CVaR at every level
-\end{outline}
+
+\subsection{Base Model}
+\Cref{tab:base} shows that using the sensor matters most: nearest-target samples every rock blindly and collects about four bad samples per mission, while greedy checks first and gains about 15 points. Rollout nearly eliminates bad samples, but one-step lookahead over greedy gains only $+0.44 \pm 0.24$ (paired). SARSOP's value of 21.26 matches the published $\approx 21.27$ and shows about four points of headroom above greedy.
 
 \begin{table}[!t]
 \centering
-\caption{TODO caption.}
-% Notes: RockSample(7,8), discounted return mean +/- s.e.; 2000 missions (200 for rollout and POMCP).
+\caption{Base RockSample(7,8): discounted return and samples per mission (2000 missions; 200 for rollout and POMCP).}
 \label{tab:base}
 \begin{tabular}{lrc}
 \toprule
@@ -170,20 +156,24 @@ SARSOP          & $21.26 \pm 0.14$  & 3.83 / 0.10 \\
 \end{tabular}
 \end{table}
 
+\subsection{Sensor Noise}
+\Cref{fig:sensor} varies the sensor's half-efficiency distance $d_0$ in \eqref{eq:sensor}. As the sensor gets noisier, greedy collapses from 17.7 to 8.4. Part of the loss is sampling on weak evidence: after at most three checks it samples any rock it believes is more likely good than bad, and collects 0.40 bad samples per mission at $d_0 = 5$. The rest is time, since it needs about 13 more steps of checking than at $d_0 = 20$. Rollout degrades gracefully, from 18.2 to 14.3, and its lead over greedy grows from $+0.5$ to $+5.9$; at $d_0 = 5$ it closes 49\% of the gap between greedy and SARSOP, against about 12\% at $d_0 \geq 20$. SARSOP's lower bound barely moves (21.16 to 20.43). Planning pays most when information is expensive.
+
 \begin{figure*}[!t]
 \centering
 \includegraphics[width=\textwidth]{sensor_half_eff_dist.pdf}
-\caption{TODO caption.}
-% Notes: sensor half-efficiency distance d_0 in {5,10,20,40}; 200 paired missions.
+\caption{Sensor noise: discounted return, bad samples, and steps per mission against the sensor half-efficiency distance $d_0$ (smaller is noisier), 200 paired missions per point. Greedy degrades sharply as the sensor gets worse; rollout and SARSOP avoid bad samples.}
 \label{fig:sensor}
 \end{figure*}
 
+\subsection{Battery Budget}
+On the $7\times7$ map, battery-blind greedy is stranded in most missions when the budget is tight (87\% at capacity 25), so we compare against greedy-battery, which never strands because energy use is deterministic and observed. Neither does rollout. Rollout's advantage grows as the battery shrinks: $+8.0$ at capacity 15, $+4.8$ at 20, $+2.1$ at 25, and under one point from 30 up. At capacity 15, greedy-battery spends 8 of its 15 units checking every rock from the start, leaving exactly the 7 needed to drive home, so it never samples; rollout samples one good rock per mission on average, using 13 of its 15 units.
+
+\Cref{tab:battery} compares against SARSOP on the smaller map, where it can include the battery and converged at every capacity but 24. With a moderately tight budget the optimal policy loses little: at capacity 16 it keeps 93\% of its unconstrained value, while greedy-battery loses about three points. Choosing which rocks to spend energy on matters, not only knowing when to go home. Rollout closes 77\% of the gap between greedy-battery and optimal at capacity 12 and 36\% at 16. At capacity 8 no science is affordable and the best plan is to drive straight home; rollout finds it, while greedy-battery wastes steps checking first.
+
 \begin{table}[!t]
 \centering
-\caption{TODO caption.}
-% Notes: RockSample(5,4) with a battery; discounted return over 1000 paired missions
-% (s.e. <= 0.3); no policy here ever strands; SARSOP re-solved per capacity and
-% converged except at 24.
+\caption{RockSample(5,4) with a battery: discounted return over 1000 paired missions (s.e.\ $\leq 0.3$). No policy strands. SARSOP is re-solved for each capacity.}
 \label{tab:battery}
 \begin{tabular}{lrrr}
 \toprule
@@ -198,72 +188,50 @@ none & 16.06 & 15.88 & 17.45 \\
 \end{tabular}
 \end{table}
 
+\subsection{Terrain Hazards: Science versus Failure}
+\Cref{fig:pareto} shows the trade-off at hazard prior 0.15. Hazard-blind greedy fails 37.8\% of missions and greedy-cautious 26.6\%. Rollout fails 14.4\% with the same science as greedy-cautious (31.5 against 31.2), roughly halving failures at no science cost. The Pareto frontier then runs through the chance constraint at $\delta = 0.3$ (13.0\% failures, 29.0 science) and $\delta = 0$ (11.8\%, 25.5) to CVaR with $\alpha = 0.5$ (11.6\%, 20.2): about three points fewer failures, a modest gain given standard errors of about 1.5 points, for 3 to 11 points of science. The chance constraint contributes two frontier points and CVaR one. Very risk-averse CVaR ($\alpha = 0.05$: 19.8\%, 28.4) drifts back toward the base policy. This is consistent with each option being judged by its single worst sampled world, which is nearly always a failure: the scores then tie, and the switching rule keeps the base action.
+
 \begin{figure}[!t]
 \centering
 \includegraphics[width=\linewidth]{pareto_hazard0.15_col.pdf}
-\caption{TODO caption.}
-% Notes: science vs. failure rate, hazard prior 0.15, 500 paired missions, after the deadline fix.
+\caption{Science versus failure rate at hazard prior 0.15 (500 paired missions per point; error bars $\pm 1$ s.e.). The gray line is the Pareto frontier.}
 \label{fig:pareto}
 \end{figure}
 
-% Hazard-prior summary (0.1 / 0.15 / 0.25): appears once hazard_sweep.pdf exists.
-\IfFileExists{report/figures/hazard_sweep.pdf}{\def\hazardfig{}}{}
-\IfFileExists{figures/hazard_sweep.pdf}{\def\hazardfig{}}{}
-\ifdefined\hazardfig
+\Cref{fig:hazard-sweep} repeats the comparison at hazard priors 0.1 and 0.25. Rollout's advantage over greedy-cautious holds at every level, with 12 to 16 points fewer failures (17.2 to 4.2\%, 26.6 to 14.4\%, 41.2 to 24.8\%) for about the same science. Explicit risk aversion pays only on dangerous terrain. At 0.1, the risk-neutral planner beats every CVaR and chance-constrained setting on both science and safety. With the chance constraint, the best setting removes about three points of failures at 0.15 and about seven at 0.25 (24.8 to 17.4\% at $\delta = 0.2$), each time for 6 to 8 points of science. At every level the chance constraint reaches similar or lower failure rates with more science than CVaR.
+
 \begin{figure*}[!t]
 \centering
 \includegraphics[width=0.8\textwidth]{hazard_sweep.pdf}
-\caption{TODO caption.}
-% Notes: failure rate and science vs. hazard prior (0.1/0.15/0.25), 500 paired missions each,
-% for greedy-cautious, rollout (mean), CVaR alpha=0.5, chance delta=0.3.
+\caption{Failure rate and science against the hazard prior, 500 paired missions per point. Rollout cuts failures well below greedy-cautious at every level; risk-averse scoring lowers them further only at high hazard, at a cost in science.}
 \label{fig:hazard-sweep}
 \end{figure*}
-\fi
 
 %===========================================
 \section{Discussion and Limitations}
 %===========================================
-TODO
-\begin{outline}
-\item One-step lookahead with heuristic base policies: risk aversion mostly shapes the next action
-\item The first risk-averse planners failed more often than the risk-neutral one; what caused it (rare events, winner's curse, no way to stop exploring, invisible deadline) and how each was fixed
-\item Chance constraint is per decision, not a mission-level guarantee; 20 rollouts give failure estimates in steps of 0.05
-\item SARSOP covers only the base model and small battery maps
-\item Simplified world: grid moves, independent hazards, known rock positions, one rover; CBF extension not attempted
-\item 200--500 missions per point; neighbouring frontier points within 1--2 standard errors
-\end{outline}
+The clearest lesson is that a risk measure is only as good as the planner that estimates it. Plugging CVaR or a chance constraint into a straightforward rollout planner made the rover less safe, for reasons that had nothing to do with the risk measure: rare dangers missing from the samples, noisy comparisons, no option to stop exploring, and a deadline the planner could not see. Each fix was simple once the cause was found, and we found the last one only in a code review. Measuring failures by cause (trap, stranding, timeout) was what exposed it.
+
+Our planner looks one step ahead and relies on hand-written base policies, so risk aversion mostly shapes the next action; deeper search such as POMCP would need far more simulations than pure Python affords. The chance constraint is checked per decision on the estimated failure probability of the rest of the mission, not guaranteed over the whole mission, and with 20 rollouts its estimates come in steps of 0.05, which is one reason results are not monotone in $\delta$. SARSOP covers only the base model and small battery maps. The world is simplified: grid moves, independent hazards, known rock positions, and a single rover; we did not attempt the continuous-dynamics safety filter mentioned in our proposal. With 200 to 500 missions per point, neighbouring points on the frontier differ by one to two standard errors.
 
 %===========================================
 \section{Conclusion and Future Work}
 %===========================================
-TODO
-\begin{outline}
-\item Summary: planning cuts failures sharply at no science cost; explicit risk aversion buys more safety only on dangerous terrain, at a real science cost, and the chance constraint does it better than CVaR; planning matters most when sensing is poor, the battery is tight, or the terrain is dangerous
-\item Future work: faster POMCP or tree reuse for deeper lookahead; mission-level risk budgets; spatially correlated hazards; continuous dynamics with a CBF safety filter
-\end{outline}
+Planning under uncertainty pays most when sensing is poor, the battery is tight, or the terrain is dangerous. Online rollout over an exact belief cut mission failures by 12 to 16 points relative to a hazard-aware heuristic without losing science, and on the small battery map it closed up to 77\% of the gap to SARSOP when the budget was tight. Explicit risk aversion bought further safety only on dangerous terrain and at a real cost in science, and a chance constraint did this better than CVaR. Future work includes deeper search through faster POMCP or tree reuse, mission-level risk budgets in place of per-decision constraints, spatially correlated hazards, and continuous rover dynamics with a safety filter.
 
 %===========================================
 \section*{Group Contributions}
 %===========================================
-TODO
-\begin{outline}
-\item Nicole: (confirm) model extensions (battery, hazards), planners, SARSOP integration, Pareto experiments, FarmShare runs
-\item Tamir: (confirm) sweep pipeline and sensor-noise sweep, battery-capacity sweep, code review (found the deadline bug)
-\item Writing: who wrote which sections
-\end{outline}
+% CHECK with each other before submitting.
+Nicole Wong built the model extensions (battery and terrain hazards), the planners and baselines, the SARSOP integration, and the hazard experiments, including runs on FarmShare. Tamir Ovadia built the parameter-sweep pipeline, ran the sensor-noise and battery-capacity sweeps, and reviewed the hazard code, finding the deadline issue described in \cref{sec:fixes}. Both authors wrote and edited the report.
 
 %===========================================
 \section*{AI Disclosure}
 %===========================================
-TODO
-\begin{outline}
-\item Proposal: ChatGPT and Gemini for brainstorming
-\item Claude Code: wrote, tested and debugged code, which we reviewed, tested and can explain; helped draft the status update (allowed by staff on Ed)
-\item This report is written in our own words
-\end{outline}
+We used ChatGPT and Gemini to brainstorm the proposal. We used Claude Code to write, test, and debug the simulator, planners, and experiment scripts, and to help draft the status update and this report, which course staff allow provided we understand the work. We reviewed and tested all code, checked every reported number against our results, and can explain each part.
 
-% References are embedded here, so Overleaf needs no .bib file.
-% Entries marked VERIFY were written from memory: check them against the papers.
+% Entries marked VERIFY were written from memory and could not be checked online:
+% confirm against the papers before submitting.
 \begin{thebibliography}{8}
 
 \bibitem{Smith2004}
@@ -272,24 +240,25 @@ T.~Smith and R.~Simmons, ``Heuristic search value iteration for {POMDPs},'' in \
 \bibitem{Kurniawati2008}
 H.~Kurniawati, D.~Hsu, and W.~S. Lee, ``{SARSOP}: Efficient point-based {POMDP} planning by approximating optimally reachable belief spaces,'' in \emph{Proc. Robotics: Science and Systems (RSS)}, 2008.
 
-% VERIFY
+% VERIFY volume, issue and pages
 \bibitem{Bertsekas1997}
 D.~P. Bertsekas, J.~N. Tsitsiklis, and C.~Wu, ``Rollout algorithms for combinatorial optimization,'' \emph{Journal of Heuristics}, vol.~3, no.~3, pp.~245--262, 1997.
 
-% VERIFY
+% VERIFY volume, issue and pages
 \bibitem{Chang2004}
 H.~S. Chang, R.~Givan, and E.~K.~P. Chong, ``Parallel rollout for online solution of partially observable {Markov} decision processes,'' \emph{Discrete Event Dynamic Systems}, vol.~14, no.~3, pp.~309--341, 2004.
 
 \bibitem{Silver2010}
 D.~Silver and J.~Veness, ``{Monte-Carlo} planning in large {POMDPs},'' in \emph{Advances in Neural Information Processing Systems (NeurIPS)}, 2010.
 
-% VERIFY
+% Authors, title, journal, volume and year match the author's publication list;
+% the page range could not be confirmed, so it is omitted.
 \bibitem{Rockafellar2000}
-R.~T. Rockafellar and S.~Uryasev, ``Optimization of conditional value-at-risk,'' \emph{Journal of Risk}, vol.~2, no.~3, pp.~21--41, 2000.
+R.~T. Rockafellar and S.~Uryasev, ``Optimization of conditional value-at-risk,'' \emph{Journal of Risk}, vol.~2, 2000.
 
-% VERIFY
+% Title, authors and venue match the NeurIPS 2018 proceedings listing.
 \bibitem{Lee2018}
-J.~Lee, G.-H. Kim, P.~Poupart, and K.-E. Kim, ``{Monte-Carlo} tree search for constrained {POMDPs},'' in \emph{Advances in Neural Information Processing Systems (NeurIPS)}, 2018.
+J.~Lee, G.-H. Kim, P.~Poupart, and K.-E. Kim, ``{Monte-Carlo} tree search for constrained {POMDPs},'' in \emph{Advances in Neural Information Processing Systems 31 (NeurIPS)}, 2018.
 
 \bibitem{Kochenderfer2022}
 M.~J. Kochenderfer, T.~A. Wheeler, and K.~H. Wray, \emph{Algorithms for Decision Making}. MIT Press, 2022.

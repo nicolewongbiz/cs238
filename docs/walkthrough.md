@@ -1,6 +1,6 @@
 # Project Walkthrough: Risk-Aware Mars Rover Exploration
 
-A study guide to everything we built: what each piece does, the ideas behind it, and what the results mean. It is for the two of us to understand and explain the code. It is **not report text**; the final report must be in our own words.
+A study guide to everything we built: what each piece does, the ideas behind it, and what the results mean. It is for the two of us to understand and explain the code. Staff allow AI help with the report as long as we understand the work, and may call on either of us at random to explain it, so this is also the guide for that.
 
 Contents
 
@@ -241,7 +241,7 @@ The first version of the risk-averse planners **failed more often than the risk-
 2. **Winner's curse → switching rule (`switch_z=2`).** A −100 outcome makes value estimates very noisy, and taking the best of about 12 noisy estimates mostly picks noise: the planner dithered (69 steps) and did worse than its base. Fix: keep the base policy's action unless another is better by more than 2 paired standard errors. Rollout then beats its base on both return and failure rate.
 3. **No way to stop exploring → return-home option.** With one step of lookahead, every action's future is simulated with the *exploring* base policy, so "end the mission now" was never an option, and that is the main way to trade science for safety. Fix (multi-policy rollout): also score "drive home now," simulated with `ReturnHomePolicy`.
 4. **Stalling looked "safe" → failure means not returning.** Extreme CVaR learned to stall (discounting makes a later failure look smaller), and timeouts weren't counted as failures. Fix: a mission fails whenever the rover doesn't come home, including timeouts.
-5. **The planner couldn't see the deadline → simulate to it, at full cost** (found in Tamir's review). Simulated missions stopped at 60 steps and counted as safe, and the planner didn't know how many of the 200 steps were left, so stalling still looked safe *inside the planner*: at CVaR 0.05, 19 of 32 sampled failures were timeouts. Fix: the planner counts its steps, simulates each future out to the real deadline, and treats being out of time like being stranded (−100). That alone wasn't enough (15 of 32 still timed out), because −100 about 190 steps away is discounted to 100 × 0.95¹⁹⁰ ≈ 0.006. So a lost mission now costs its full −100 whenever it happens (`undiscounted_failure=True`). On 32 missions, timeouts drop to zero for every planner.
+5. **The planner couldn't see the deadline → simulate to it, at full cost** (found in Tamir's review). Simulated missions stopped at 60 steps and counted as safe, and the planner didn't know how many of the 200 steps were left, so stalling still looked safe *inside the planner*: at CVaR 0.05, 19 of 32 test missions timed out. Fix: the planner counts its steps, simulates each future out to the real deadline, and treats being out of time like being stranded (−100). That alone wasn't enough (15 of 32 still timed out), because −100 about 190 steps away is discounted to 100 × 0.95¹⁹⁰ ≈ 0.006. So a lost mission now costs its full −100 whenever it happens (`undiscounted_failure=True`). On 32 missions, timeouts drop to zero for every planner.
 
 With hazards off, none of this changes the planner's choices (no extra random draws, same scores), so all earlier results reproduce exactly.
 
@@ -358,7 +358,7 @@ At capacity 16 the optimal policy keeps 93% of its unconstrained value, while th
 
 ## 13. Limitations and caveats
 
-Good material for the report's discussion section (in our own words):
+Good material for the report's discussion section:
 
 - **One-step lookahead** with heuristic base policies; risk aversion mostly shapes the next action. POMCP would look deeper but needs far more simulations than pure Python affords.
 - **The chance constraint is per decision**, on the estimated failure probability of the rest of the mission, not a guarantee over the whole mission. With 20 rollouts, estimates come in steps of 0.05, and the results are not monotone in δ.

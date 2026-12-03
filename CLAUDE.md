@@ -75,4 +75,4 @@ Rules for code that consumes the model (sweeps, planners):
 - `evaluate(env, policy, episodes, seed, jobs)` seeds each episode separately, so episode *i* has the same hidden rocks for every policy (paired comparisons), and results don't depend on `jobs`. Keep it that way.
 - `env.step` draws exactly one uniform per step; don't change its random draws without re-running every number in the README.
 - Scripts that use `jobs > 1` need an `if __name__ == "__main__":` guard (macOS spawns worker processes).
-- Course policy: AI-written code is fine if we review, test and can explain it. Staff allowed AI help for the status update (Ed), but the final report must be in our own words, so don't draft final-report prose. Figures, tables and fact-checking are fine.
+- Course policy: AI-written code is fine if we review, test and can explain it. Staff later allowed AI help with the status update and the final report too, as long as we understand everything it produces; staff will randomly call on students to explain their work. So every claim in the report must be something we can explain, and the AI disclosure must say AI helped write it.
