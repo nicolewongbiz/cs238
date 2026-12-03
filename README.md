@@ -81,6 +81,30 @@ Paired against greedy on the same 200 episodes: rollout +0.44 ± 0.24, POMCP −
 - **POMCP** is short of simulations, not wrong: on a 5×5, 4-rock model it improves from 15.30 (1k sims) to 16.41 (5k) toward SARSOP's 17.34. Pure Python manages about 1000 sims in 0.3 s per decision; published POMCP results on RockSample(7,8) use far more.
 - Cost per episode (one core): rollout ≈ 0.9 s, POMCP ≈ 10 s. Use `--jobs 0` to spread episodes over all cores.
 
+### Sensor-noise sweep (RockSample(7,8), 200 episodes per point)
+
+The sensor reads a rock correctly with probability ½(1 + 2^(−d/d₀)), so a smaller half-efficiency distance d₀ means a noisier sensor at every distance (d₀ = 20 is the published default). SARSOP is re-solved for each d₀ (300 s). Every point uses the same 200 missions.
+
+```bash
+python scripts/sweep.py --param sensor_half_eff_dist --values 5 10 20 40 --policies greedy rollout sarsop --jobs 0
+python scripts/plot_sweep.py results/sweeps/sensor_half_eff_dist.csv --metrics mean_return bad_samples steps
+```
+
+![Sensor-noise sweep](report/figures/sensor_half_eff_dist.png)
+
+| d₀ | greedy | rollout | SARSOP | SARSOP lower bound | Bad samples (greedy / rollout / SARSOP) |
+|---|---|---|---|---|---|
+| 5 | 8.44 ± 0.23 | 14.29 ± 0.40 | **20.43 ± 0.48** | 20.43 | 0.40 / 0.09 / 0.10 |
+| 10 | 12.45 ± 0.30 | 15.12 ± 0.37 | **20.83 ± 0.47** | 20.57 | 0.24 / 0.11 / 0.06 |
+| 20 | 16.78 ± 0.39 | 17.22 ± 0.36 | **20.60 ± 0.48** | 20.84 | 0.23 / 0.05 / 0.08 |
+| 40 | 17.68 ± 0.35 | 18.19 ± 0.37 | **21.63 ± 0.45** | 21.16 | 0.11 / 0.10 / 0.06 |
+
+All policies return to base in every episode. The d₀ = 20 rollout point reproduces the main table exactly (same seeds).
+
+- **Planning matters most when the sensor is poor.** The greedy–SARSOP gap grows from about 4 points at d₀ = 20–40 to 12 points at d₀ = 5. Rollout closes about half of it at d₀ = 5 (49%), a third at d₀ = 10 and about 12% at d₀ = 20–40.
+- **SARSOP's value barely depends on d₀** (20.4–21.6), and it takes fewer steps than either online policy at every d₀ (25–32 vs. 30–44).
+- **Greedy loses mostly by sampling on weak evidence.** It makes 0.40 bad samples per mission at d₀ = 5, versus 0.09–0.10 for rollout and SARSOP: after at most 3 checks it samples any rock with P(good) > 0.5, however noisy the readings were. Rollout avoids the bad samples but spends more steps (44 at d₀ = 5).
+
 ## Battery results (RockSample(7,8) + battery, 200 episodes)
 
 Energy per action: move 1, check 1, sample 2. Running out before exiting strands the rover (−100, mission fails). Greedy uses about 33 energy per mission with no battery limit. `greedy-battery` is greedy plus a return-home rule: it only takes the greedy action if the battery left afterwards still covers the drive east. The planners below use it as their base policy (`--base greedy-battery`).
@@ -102,6 +126,34 @@ Energy per action: move 1, check 1, sample 2. Running out before exiting strands
 - **A return-home rule removes all battery risk.** Energy use is deterministic and the battery is observed, so `greedy-battery` never strands. Battery-blind greedy is a strawman; compare against `greedy-battery`.
 - **Rollout's advantage grows as the budget tightens:** +2.1 over greedy-battery at capacity 25, about +0.45 at 35 and 50. It spends a scarce budget better (fewer wasted checks, almost no bad samples).
 - **CVaR only costs here.** With no failure mode left, it just acts pessimistically about rock values and samples less. Risk-aware scoring needs real randomness in outcomes, which terrain hazards (stochastic delays, energy cost, immobilization) will add.
+
+### Battery-capacity sweep (RockSample(7,8) + battery, 200 episodes per point)
+
+Rollout uses greedy-battery as its base. Driving home from the start costs 7 energy. SARSOP can't run here (the battery multiplies the state count past the export limit).
+
+```bash
+python scripts/sweep.py --param battery_capacity --values 15 20 25 30 35 40 50 \
+    --policies greedy greedy-battery rollout --base greedy-battery --episodes 200 --jobs 0
+python scripts/plot_sweep.py results/sweeps/battery_capacity.csv --metrics mean_return failure_rate good_samples
+```
+
+![Battery-capacity sweep](report/figures/battery_capacity.png)
+
+| Capacity | greedy (battery-blind) | greedy-battery | rollout | rollout − greedy-battery | Good samples (gb / rollout) |
+|---|---|---|---|---|---|
+| 15 | −43.96 (100% fail) | 4.88 ± 0.00 | **12.87 ± 0.35** | +8.0 | 0.00 / 1.00 |
+| 20 | −29.41 (96% fail) | 9.68 ± 0.21 | **14.44 ± 0.37** | +4.8 | 1.05 / 1.54 |
+| 25 | −16.44 (87% fail) | 12.71 ± 0.30 | **14.81 ± 0.35** | +2.1 | 1.96 / 2.08 |
+| 30 | −4.61 (72% fail) | 14.83 ± 0.34 | **15.56 ± 0.37** | +0.7 | 2.72 / 2.76 |
+| 35 | 7.93 (37% fail) | 15.98 ± 0.36 | **16.43 ± 0.37** | +0.5 | 3.25 / 3.35 |
+| 40 | 13.57 (17% fail) | 16.49 ± 0.37 | **16.85 ± 0.36** | +0.4 | 3.54 / 3.66 |
+| 50 | 16.78 (0% fail) | 16.78 ± 0.39 | **17.22 ± 0.36** | +0.4 | 3.73 / 3.85 |
+
+Greedy-battery and rollout never fail at any capacity (their lines overlap at 0 in the middle panel). Capacities 25, 35 and 50 reproduce the table above exactly (same seeds).
+
+- **Rollout's advantage grows as the battery shrinks:** +8.0 at capacity 15, +4.8 at 20, +2.1 at 25, and under 1 point from 30 up, which is within about two standard errors of the difference (paired differences aren't in the CSV).
+- **At capacity 15 greedy-battery never samples.** Its check-uncertain-rocks-first rule spends 8 energy checking all 8 rocks from the start, leaving exactly the 7 needed to drive home, so every mission is identical (10 · 0.95¹⁴ = 4.88, standard error 0). Rollout heads east, checks only rocks near the way home from close range, and samples one good rock on average using 13 of its 15 energy.
+- **Battery-blind greedy is a strawman below capacity 50:** it fails 17–100% of missions by running out of energy before it gets home.
 
 ### Battery vs SARSOP on a small map (RockSample(5,4) + battery, 1000 episodes)
 
@@ -164,7 +216,8 @@ Baselines: `greedy` ignores hazards; `greedy-cautious` prefers lower-risk moves 
 - [x] Battery budget: per-action energy use, failure if depleted before returning
 - [x] Terrain hazards: hidden safe/rough/trap cells, immobilization, noisy hazard scans
 - [x] Chance-constrained rollout and science vs. failure Pareto frontier (status-update feedback)
-- [ ] Experiments: sweeps over sensor noise (`sensor_half_eff_dist`) and hazard probability, science–safety tradeoff plots
+- [x] Sweep pipeline (`scripts/sweep.py`, `scripts/plot_sweep.py`), sensor-noise and battery-capacity sweeps
+- [ ] Experiments: sweep over hazard probability, science–safety tradeoff plots
 - [ ] *Extension:* continuous dynamics with a CBF safety filter
 
 ## References

@@ -7,6 +7,8 @@ metrics (battery failure rate, energy, hazard metrics) appear without changes he
 
     python scripts/sweep.py --param sensor_half_eff_dist --values 5 10 20 40 \\
         --policies greedy rollout sarsop --episodes 200 --jobs 0
+    python scripts/sweep.py --param battery_capacity --values 15 20 25 30 35 40 50 \\
+        --policies greedy greedy-battery rollout --base greedy-battery --episodes 200 --jobs 0
     python scripts/plot_sweep.py results/sweeps/sensor_half_eff_dist.csv
 
 SARSOP solves the model once per value (the model changes with the value) and
@@ -25,10 +27,19 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from rover import GreedyExpectedValuePolicy, NearestTargetPolicy, RandomPolicy, RockSampleEnv, RoverConfig, evaluate
+from rover import (
+    BatteryAwareGreedyPolicy,
+    GreedyExpectedValuePolicy,
+    NearestTargetPolicy,
+    RandomPolicy,
+    RockSampleEnv,
+    RoverConfig,
+    evaluate,
+)
 from rover.planners import POMCPPlanner, RolloutPlanner
 
 KEY_COLUMNS = ["param", "value", "policy", "episodes", "seed", "overrides"]
+BASE_POLICIES = {"greedy": GreedyExpectedValuePolicy, "greedy-battery": BatteryAwareGreedyPolicy}
 
 
 def parse_value(text: str):
@@ -77,21 +88,16 @@ def make_policy(name: str, env: RockSampleEnv, args, cache_tag: str):
         return NearestTargetPolicy(), {}
     if name == "greedy":
         return GreedyExpectedValuePolicy(), {}
-    if name == "greedy-battery":  # added on the battery branch
-        import rover
-
-        cls = getattr(rover, "BatteryAwareGreedyPolicy", None)
-        return (cls(), {}) if cls else (None, "BatteryAwareGreedyPolicy not in this version of rover")
+    if name == "greedy-battery":
+        return BatteryAwareGreedyPolicy(), {}
+    base = BASE_POLICIES[args.base]
     if name == "rollout":
-        return RolloutPlanner(num_rollouts=args.rollouts, risk_alpha=args.risk_alpha, seed=args.seed), {
-            "rollouts": args.rollouts,
-            "risk_alpha": args.risk_alpha,
-        }
+        planner = RolloutPlanner(num_rollouts=args.rollouts, risk_alpha=args.risk_alpha, base_policy=base,
+                                 seed=args.seed)
+        return planner, {"rollouts": args.rollouts, "risk_alpha": args.risk_alpha, "base": args.base}
     if name == "pomcp":
-        return POMCPPlanner(num_sims=args.sims, exploration=args.exploration, seed=args.seed), {
-            "sims": args.sims,
-            "exploration": args.exploration,
-        }
+        planner = POMCPPlanner(num_sims=args.sims, exploration=args.exploration, base_policy=base, seed=args.seed)
+        return planner, {"sims": args.sims, "exploration": args.exploration, "base": args.base}
     if name == "sarsop":
         return sarsop_policy(env, args, cache_tag)
     raise SystemExit(f"unknown policy {name!r}")
@@ -189,6 +195,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--out", default="results/sweeps", help="directory for the CSV and SARSOP cache")
     ap.add_argument("--csv", default=None, help="CSV path (default: <out>/<param>.csv)")
     ap.add_argument("--resume", action="store_true", help="keep existing rows and skip points already done")
+    ap.add_argument("--base", choices=sorted(BASE_POLICIES), default="greedy",
+                    help="base policy simulated by rollout / POMCP (use greedy-battery with a battery)")
     ap.add_argument("--rollouts", type=int, default=20)
     ap.add_argument("--risk-alpha", type=float, default=1.0)
     ap.add_argument("--sims", type=int, default=1000)

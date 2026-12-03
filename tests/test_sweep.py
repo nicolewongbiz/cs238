@@ -73,3 +73,17 @@ def test_plot_writes_figures(tmp_path):
     path = sweep.run_sweep(args)
     written = plot_sweep.plot(path, ["mean_return", "steps", "missing_metric"], logx=True, out=None, title="t")
     assert all(p.exists() and p.stat().st_size > 0 for p in written)
+
+
+def test_rollout_base_policy_option(tmp_path):
+    from rover import BatteryAwareGreedyPolicy
+
+    args = sweep.build_parser().parse_args(
+        ["--param", "battery_capacity", "--values", "20", "--policies", "rollout",
+         "--base", "greedy-battery", "--rollouts", "2", "--episodes", "2", "--out", str(tmp_path)]
+    )
+    env = RockSampleEnv(RoverConfig(battery_capacity=20))
+    policy, extra = sweep.make_policy("rollout", env, args, "t")
+    assert policy.make_base is BatteryAwareGreedyPolicy and extra["base"] == "greedy-battery"
+    rows = _read(sweep.run_sweep(args))
+    assert rows[0]["base"] == "greedy-battery" and float(rows[0]["failure_rate"]) == 0.0

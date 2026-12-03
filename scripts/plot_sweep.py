@@ -45,7 +45,10 @@ LABELS = {
     "energy_used": "Energy used per episode",
     "seconds": "Wall-clock seconds",
 }
-PARAM_LABELS = {"sensor_half_eff_dist": "Sensor half-efficiency distance $d_0$"}
+PARAM_LABELS = {
+    "sensor_half_eff_dist": "Sensor half-efficiency distance $d_0$",
+    "battery_capacity": "Battery capacity",
+}
 
 INK, MUTED, GRID = "#1f1e1d", "#6b6a65", "#e4e2dc"
 
