@@ -40,7 +40,7 @@ TODO
 \item Problem: rover maximizing science under a finite battery and uncertain terrain; POMDP
 \item Model: RockSample(7,8) + battery budget + hidden safe/rough/trap terrain
 \item Method: exact factored belief; rollout planner with CVaR or chance-constrained scoring; SARSOP reference
-\item Results: hazard frontier (PENDING re-run); rollout's lead over greedy grows from $+0.5$ to $+5.9$ as the sensor degrades; with a tight battery, rollout closes 77\% of the gap to optimal
+\item Results: with hazards, rollout halves mission failures vs.\ a hazard-aware heuristic (14.4\% vs.\ 26.6\%) at equal science; risk aversion lowers failures to 11.6\% at a science cost; rollout's lead over greedy grows from $+0.5$ to $+5.9$ as the sensor degrades; with a tight battery, rollout closes 77\% of the gap to optimal
 \end{outline}
 \end{abstract}
 
@@ -144,7 +144,9 @@ TODO
 \item Sensor noise (\cref{fig:sensor}): greedy collapses (17.7 $\to$ 8.4) while rollout degrades gracefully (18.2 $\to$ 14.3); SARSOP lower bounds rise steadily with sensor quality
 \item Battery on $7\times 7$: return-home rule removes all stranding; rollout $+2.1$ over greedy-battery at capacity 25
 \item Battery vs.\ SARSOP (\cref{tab:battery}): at capacity 16, optimal keeps 93\% of its unconstrained value, the heuristic loses about 3 points; rollout closes 77\% of the gap at capacity 12
-\item Hazards (\cref{fig:pareto}): PENDING re-run after the deadline fix
+\item Hazards (\cref{fig:pareto}; 500 missions, prior 0.15): greedy 37.8\% failures, greedy-cautious 26.6\%, rollout 14.4\% at equal science (31.5 vs.\ 31.2)
+\item Frontier: rollout (mean) $\to$ chance $\delta{=}0.3$ (13.0\%, 29.0) $\to$ $\delta{=}0$ (11.8\%, 25.5) $\to$ CVaR $\alpha{=}0.5$ (11.6\%, 20.2); 2.8 points fewer failures (each rate $\pm$1.5, a modest gain) for 3--11 points of science; chance constraint gives two frontier points, CVaR one
+\item Extreme CVaR ($\alpha{=}0.05$: 19.8\%, 28.4) drifts back toward the base policy: its single worst sampled world is nearly always a failure, scores tie, and the switching rule keeps the base action
 \end{outline}
 
 \begin{table}[!t]
@@ -198,7 +200,7 @@ none & 16.06 & 15.88 & 17.45 \\
 \centering
 \includegraphics[width=\linewidth]{pareto_hazard0.15_col.pdf}
 \caption{TODO caption.}
-% PENDING re-run after the deadline fix: replace this figure and its numbers.
+% Notes: science vs. failure rate, hazard prior 0.15, 500 paired missions, after the deadline fix.
 \label{fig:pareto}
 \end{figure}
 
@@ -232,7 +234,7 @@ TODO
 %===========================================
 TODO
 \begin{outline}
-\item Summary of findings (fill in after the hazard re-run)
+\item Summary: planning halves failures at no science cost; further risk aversion buys a little more safety at a real science cost; planning matters most when sensing is poor or the battery is tight
 \item Future work: faster POMCP or tree reuse for deeper lookahead; mission-level risk budgets; spatially correlated hazards; continuous dynamics with a CBF safety filter
 \end{outline}
 

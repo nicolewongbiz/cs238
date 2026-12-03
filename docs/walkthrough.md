@@ -327,21 +327,20 @@ At capacity 16 the optimal policy keeps 93% of its unconstrained value, while th
 
 ### 12.5 Terrain hazards: science vs. failure (hazard prior 0.15; 500 missions)
 
-*Being re-run with fix 5 (section 9). The table below predates it: the extreme-CVaR rows are mostly timeouts caused by the planner not seeing the deadline.*
-
 | Policy | Science | Failed |
 |---|---|---|
 | greedy | 28.70 | 37.8% |
 | greedy-cautious | 31.24 | 26.6% |
-| rollout (mean) | 31.68 | 13.6% |
-| chance δ = 0.3 | 30.32 | 11.8% |
-| CVaR α = 0.5 | 28.26 | **9.6%** |
-| CVaR α = 0.05 | 8.76 | 58.6% |
+| rollout (mean) | 31.48 | 14.4% |
+| chance δ = 0.3 | 29.00 | 13.0% |
+| chance δ = 0 | 25.50 | 11.8% |
+| CVaR α = 0.5 | 20.24 | **11.6%** |
+| CVaR α = 0.05 | 28.42 | 19.8% |
 
 - **Planning halves failures at no science cost** (rollout vs. greedy-cautious).
-- **The Pareto frontier** runs rollout (mean) → δ = 0.3 → CVaR α = 0.5: each step gives up 1.4–2 points of science for about 2 points fewer failures.
-- **Extreme risk aversion backfires.** CVaR α ≤ 0.1 judges actions by their single worst sampled mission, where every option can end in a trap; it stalls and times out.
-- Figure: `report/figures/pareto_hazard0.15.pdf`. Hazard priors 0.1 and 0.25 are running on FarmShare (summary: `report/figures/hazard_sweep.pdf`).
+- **The Pareto frontier** runs rollout (mean) → δ = 0.3 → δ = 0 → CVaR α = 0.5: 2.8 points fewer failures (each rate ±1.5, so a modest gain) for 3–11 points of science. The chance constraint contributes two frontier points, CVaR one.
+- **Extreme CVaR drifts back toward the base policy.** With 20 worlds, α = 0.05 judges each option by its single worst world, nearly always a failure; the scores tie and the switching rule keeps greedy-cautious's action. (Before the deadline fix, extreme CVaR stalled and timed out instead: that was the bug, not CVaR.)
+- Figure: `report/figures/pareto_hazard0.15.pdf` (column version `_col.pdf` for the report). Hazard priors 0.1 and 0.25 are running.
 
 ---
 

@@ -156,7 +156,12 @@ def main():
 
     ax.set_xlabel("Mission failure rate (%)  ← safer")
     ax.set_ylabel("Science per mission (sample reward)")
-    legend = ax.legend(loc="center right", frameon=False, fontsize=8 * FONT_SCALE)
+    # Put the legend in whichever right-hand corner has no data points.
+    x_mid = (max(r["x"] for r in rows) + min(r["x"] for r in rows)) / 2
+    y_mid = (max(r["science"] for r in rows) + min(r["science"] for r in rows)) / 2
+    right = [r for r in rows if r["x"] > x_mid]
+    loc = "lower right" if not any(r["science"] < y_mid for r in right) else "center right"
+    legend = ax.legend(loc=loc, frameon=False, fontsize=8 * FONT_SCALE)
     ax.set_xlim(left=0)
     haz, stuck, eps = rows[0]["hazard_prob"], rows[0]["stuck_prob"], rows[0]["episodes"]
     if not column:  # in the report, the caption carries the setup

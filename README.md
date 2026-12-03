@@ -177,33 +177,34 @@ Standard errors are 0.1–0.3 (0.8 for failing greedy). All policies except batt
 
 Each cell except the start and rock cells is hidden **safe**, **rough** or a **trap**: hazardous with prior 0.15, and a hazardous cell is a trap with probability 0.3. Entering a trap immobilizes the rover (−100, mission fails). Every move reveals whether the cell entered is hazardous, and four scan actions give a 90%-accurate hazardous-or-not reading of a neighbouring cell. A mission **fails** if the rover does not return to base, including timing out.
 
-Baselines: `greedy` ignores hazards; `greedy-cautious` prefers lower-risk moves and scans an uncertain cell once before entering it. All rollout planners use greedy-cautious as their base, with three additions that turned out to be necessary:
+Baselines: `greedy` ignores hazards; `greedy-cautious` prefers lower-risk moves and scans an uncertain cell once before entering it. All rollout planners use greedy-cautious as their base, with four additions that turned out to be necessary:
 
 - **Exact immediate risk.** The chance that the next step itself fails (moving into a possible trap) is computed from the belief; rollouts only simulate the rest of the mission, in worlds where the rover survives that step. With 20 sampled worlds, a specific neighbouring trap often appears in none of them.
 - **Switching rule** (`switch_z=2`): keep the base action unless another is better by 2 paired standard errors. Without it, −100 outcomes make value estimates noisy enough that rollout dithers and does worse than its base.
 - **Return-home option**: also score "stop exploring and drive home now." One-step lookahead over an exploring base policy otherwise can't represent ending the mission early, the main way to trade science for safety.
-
-**Being re-run (Dec 2).** Tamir's review found that the planner couldn't see the 200-step mission limit: simulated missions stopped at 60 steps and counted as safe, and a deadline ~190 steps away is discounted to almost nothing. So stalling looked safe, and most of the extreme-CVaR "failures" below are timeouts caused by this (at CVaR 0.05, 19 of 32 sampled failures were timeouts). Fixed: rollouts now simulate to the real deadline, running out of time counts as a failure, and a lost mission costs its full −100 whenever it happens (`undiscounted_failure=True`). On 32 missions this removes every timeout. The figure and table below are from before the fix; all three hazard priors are being re-run at 500 missions.
+- **Simulate to the real deadline, at full cost** (found in Tamir's review): rollouts run to the mission's remaining steps, being out of time counts as a failure, and a lost mission costs its full −100 whenever it happens (`undiscounted_failure=True`). Before this, simulated missions stopped at 60 steps and counted as safe, and a deadline ~190 steps away was discounted to almost nothing, so stalling looked safe: at CVaR 0.05, 19 of 32 sampled failures were timeouts.
 
 ![Science vs. failure rate](report/figures/pareto_hazard0.15.png)
 
-`python scripts/pareto.py --episodes 500` (run on FarmShare) then `python scripts/plot_pareto.py`: 500 paired missions per point, standard errors about ±1.5 points of failure rate and ±0.7 science.
+`python scripts/pareto.py --episodes 500` then `python scripts/plot_pareto.py report/figures/pareto_hazard0.15.csv`: 500 paired missions per point, standard errors about ±1.5 points of failure rate and ±0.7 science.
 
 | Policy | Science per mission | Failed | Steps |
 |---|---|---|---|
 | greedy | 28.70 | 37.8% | 25.1 |
 | greedy-cautious | 31.24 | 26.6% | 35.8 |
-| rollout (mean) | 31.68 | 13.6% | 42.2 |
-| rollout, chance δ = 0.3 | 30.32 | 11.8% | 43.7 |
-| rollout, CVaR α = 0.5 | 28.26 | **9.6%** | 59.6 |
-| rollout, chance δ = 0.2 / 0.1 / 0.05 / 0 | 24.72 / 20.36 / 23.32 / 24.56 | 13.8 / 11.4 / 13.4 / 25.6% | 41–75 |
-| rollout, CVaR α = 0.2 / 0.1 / 0.05 | 15.76 / 10.86 / 8.76 | 12.6 / 31.6 / 58.6% | 85 / 121 / 155 |
+| rollout (mean) | 31.48 | 14.4% | 41.0 |
+| rollout, chance δ = 0.3 | 29.00 | 13.0% | 41.9 |
+| rollout, chance δ = 0 | 25.50 | 11.8% | 74.1 |
+| rollout, CVaR α = 0.5 | 20.24 | **11.6%** | 40.1 |
+| rollout, chance δ = 0.2 / 0.1 / 0.05 | 22.56 / 20.24 / 23.64 | 12.0 / 12.2 / 13.2% | 40–43 |
+| rollout, CVaR α = 0.2 / 0.1 / 0.05 | 16.04 / 24.18 / 28.42 | 11.6 / 14.8 / 19.8% | 41 / 46 / 52 |
 
-- **Planning halves failures without costing science:** rollout gets slightly more science than greedy-cautious (31.7 vs 31.2) with half the failures (13.6% vs 26.6%). Hazard-blind greedy fails 37.8% of missions.
-- **Moderate risk aversion traces the frontier:** rollout (mean) → chance δ = 0.3 → CVaR α = 0.5. Each step gives up 1.4–2 points of science for about 2 points fewer failures, down to 9.6%.
-- **Extreme risk aversion backfires.** CVaR α ≤ 0.1 judges each action by its worst one or two sampled missions, where every option, including going home, can end in a trap. It stalls (121–155 steps) and times out, which counts as failure. The chance constraint is not monotone in δ: with 20 rollouts, failure estimates come in steps of 0.05, and when no action meets δ the planner falls back to the safest option.
-- **Limitation:** the chance constraint is checked per decision, on the estimated failure probability of the rest of the mission, not as a guarantee over the whole mission.
-- The 200-mission run gave the same picture (its first 200 missions are identical, by the paired seeding); 500 missions roughly halved the error bars and moved δ = 0.1 off the frontier.
+- **Planning halves failures at no science cost:** rollout gets the same science as greedy-cautious (31.5 vs 31.2) with about half the failures (14.4% vs 26.6%). Hazard-blind greedy fails 37.8% of missions.
+- **Risk aversion buys a little more safety at a real science cost.** The Pareto frontier runs rollout (mean) → chance δ = 0.3 → chance δ = 0 → CVaR α = 0.5: failures drop from 14.4% to 11.6% (each rate has a standard error of about 1.5 points, so the gain is real but modest) while science drops from 31.5 to 20.2. The chance constraint traces the frontier better than CVaR: it contributes two frontier points (δ = 0.3, δ = 0), CVaR only one (α = 0.5).
+- **Extreme CVaR drifts back toward the base policy, rather than stalling.** With 20 sampled worlds, α = 0.05 judges each option by its single worst world, which is a failure for nearly every option; scores then tie, and the switching rule keeps greedy-cautious's action. So it lands between greedy-cautious and rollout (19.8% failures, 28.4 science). This is consistent with the numbers but not directly measured.
+- **No more stalling.** Steps are 40–52 for every planner except δ = 0 (74, from extra scanning), versus 85–155 for extreme CVaR before the deadline fix. The earlier "extreme risk aversion backfires" finding was mostly that bug.
+- **The chance constraint is not monotone in δ**: with 20 rollouts, failure estimates come in steps of 0.05, and when no action meets δ the planner falls back to the safest option. It is checked per decision, on the estimated failure probability of the rest of the mission, not as a guarantee over the whole mission.
+- Hazard priors 0.1 and 0.25 are being run (summary figure: `report/figures/hazard_sweep.pdf`).
 
 ## Roadmap
 
