@@ -340,7 +340,19 @@ At capacity 16 the optimal policy keeps 93% of its unconstrained value, while th
 - **Planning halves failures at no science cost** (rollout vs. greedy-cautious).
 - **The Pareto frontier** runs rollout (mean) → δ = 0.3 → δ = 0 → CVaR α = 0.5: 2.8 points fewer failures (each rate ±1.5, so a modest gain) for 3–11 points of science. The chance constraint contributes two frontier points, CVaR one.
 - **Extreme CVaR drifts back toward the base policy.** With 20 worlds, α = 0.05 judges each option by its single worst world, nearly always a failure; the scores tie and the switching rule keeps greedy-cautious's action. (Before the deadline fix, extreme CVaR stalled and timed out instead: that was the bug, not CVaR.)
-- Figure: `report/figures/pareto_hazard0.15.pdf` (column version `_col.pdf` for the report). Hazard priors 0.1 and 0.25 are running.
+- Figure: `report/figures/pareto_hazard0.15.pdf` (column version `_col.pdf` for the report).
+
+### 12.6 Across hazard priors (500 missions each; failure rate / science)
+
+| Hazard prior | greedy | greedy-cautious | rollout (mean) | best chance constraint | CVaR α = 0.5 |
+|---|---|---|---|---|---|
+| 0.1 | 26.8% / 31.2 | 17.2% / 33.2 | **4.2% / 33.8** | 5.6% / 33.4 (δ = 0.3) | 8.4% / 26.0 |
+| 0.15 | 37.8% / 28.7 | 26.6% / 31.2 | 14.4% / 31.5 | 11.8% / 25.5 (δ = 0) | 11.6% / 20.2 |
+| 0.25 | 53.2% / 25.2 | 41.2% / 28.5 | 24.8% / 27.4 | **17.4% / 19.2** (δ = 0.2) | 22.0% / 18.9 |
+
+- **Rollout's advantage holds at every hazard level:** 12–16 points fewer failures than greedy-cautious for about the same science.
+- **Explicit risk aversion only pays when the terrain is dangerous:** useless at 0.1 (rollout (mean) dominates), with the chance constraint, about 3 points fewer failures at 0.15 and about 7 at 0.25, each for 6–8 points of science.
+- **The chance constraint beats CVaR at every level.** Figure: `report/figures/hazard_sweep.pdf`.
 
 ---
 

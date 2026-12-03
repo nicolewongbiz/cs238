@@ -204,7 +204,22 @@ Baselines: `greedy` ignores hazards; `greedy-cautious` prefers lower-risk moves 
 - **Extreme CVaR drifts back toward the base policy, rather than stalling.** With 20 sampled worlds, α = 0.05 judges each option by its single worst world, which is a failure for nearly every option; scores then tie, and the switching rule keeps greedy-cautious's action. So it lands between greedy-cautious and rollout (19.8% failures, 28.4 science). This is consistent with the numbers but not directly measured.
 - **No more stalling.** Steps are 40–52 for every planner except δ = 0 (74, from extra scanning), versus 85–155 for extreme CVaR before the deadline fix. The earlier "extreme risk aversion backfires" finding was mostly that bug.
 - **The chance constraint is not monotone in δ**: with 20 rollouts, failure estimates come in steps of 0.05, and when no action meets δ the planner falls back to the safest option. It is checked per decision, on the estimated failure probability of the rest of the mission, not as a guarantee over the whole mission.
-- Hazard priors 0.1 and 0.25 are being run (summary figure: `report/figures/hazard_sweep.pdf`).
+### Across hazard priors (0.1 / 0.15 / 0.25; 500 paired missions each)
+
+![Failure rate and science vs. hazard prior](report/figures/hazard_sweep.png)
+
+Failure rate / science per mission. Full frontiers: `report/figures/pareto_hazard0.1.png`, `pareto_hazard0.15.png`, `pareto_hazard0.25.png`.
+
+| Hazard prior | greedy | greedy-cautious | rollout (mean) | best chance constraint | CVaR α = 0.5 |
+|---|---|---|---|---|---|
+| 0.1 | 26.8% / 31.2 | 17.2% / 33.2 | **4.2% / 33.8** | 5.6% / 33.4 (δ = 0.3) | 8.4% / 26.0 |
+| 0.15 | 37.8% / 28.7 | 26.6% / 31.2 | 14.4% / 31.5 | 11.8% / 25.5 (δ = 0) | 11.6% / 20.2 |
+| 0.25 | 53.2% / 25.2 | 41.2% / 28.5 | 24.8% / 27.4 | **17.4% / 19.2** (δ = 0.2) | 22.0% / 18.9 |
+
+- **Planning's advantage holds at every hazard level.** Rollout cuts failures by 12–16 points relative to greedy-cautious (17.2 → 4.2%, 26.6 → 14.4%, 41.2 → 24.8%) for about the same science.
+- **Explicit risk aversion only pays when the terrain is dangerous.** At 0.1, rollout (mean) beats every CVaR and chance-constraint setting on both science and safety. At 0.15 the best chance-constraint setting removes about 3 points of failures (14.4 → 11.8%); at 0.25 about 7 (24.8 → 17.4%), each time for 6–8 points of science.
+- **The chance constraint beats CVaR at every hazard level:** it reaches similar or lower failure rates with more science, and CVaR is on the frontier only once (α = 0.5 at 0.15).
+- **Extreme CVaR (α ≤ 0.1) drifts back toward the base policy** at every hazard level, with more failures than α = 0.5. No planner stalls: 35–57 steps for every setting except δ = 0, which scans heavily (74–103 steps) but still gets home (5–20% failures).
 
 ## Roadmap
 
@@ -218,7 +233,7 @@ Baselines: `greedy` ignores hazards; `greedy-cautious` prefers lower-risk moves 
 - [x] Terrain hazards: hidden safe/rough/trap cells, immobilization, noisy hazard scans
 - [x] Chance-constrained rollout and science vs. failure Pareto frontier (status-update feedback)
 - [x] Sweep pipeline (`scripts/sweep.py`, `scripts/plot_sweep.py`), sensor-noise and battery-capacity sweeps
-- [ ] Experiments: sweep over hazard probability, science–safety tradeoff plots
+- [x] Hazard-probability sweep (0.1 / 0.15 / 0.25) and science–safety tradeoff plots
 - [ ] *Extension:* continuous dynamics with a CBF safety filter
 
 ## References

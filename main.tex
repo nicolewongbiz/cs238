@@ -147,6 +147,8 @@ TODO
 \item Hazards (\cref{fig:pareto}; 500 missions, prior 0.15): greedy 37.8\% failures, greedy-cautious 26.6\%, rollout 14.4\% at equal science (31.5 vs.\ 31.2)
 \item Frontier: rollout (mean) $\to$ chance $\delta{=}0.3$ (13.0\%, 29.0) $\to$ $\delta{=}0$ (11.8\%, 25.5) $\to$ CVaR $\alpha{=}0.5$ (11.6\%, 20.2); 2.8 points fewer failures (each rate $\pm$1.5, a modest gain) for 3--11 points of science; chance constraint gives two frontier points, CVaR one
 \item Extreme CVaR ($\alpha{=}0.05$: 19.8\%, 28.4) drifts back toward the base policy: its single worst sampled world is nearly always a failure, scores tie, and the switching rule keeps the base action
+\item Hazard priors 0.1/0.15/0.25 (\cref{fig:hazard-sweep}): rollout cuts failures by 12--16 points vs.\ greedy-cautious at every level (17.2$\to$4.2\%, 26.6$\to$14.4\%, 41.2$\to$24.8\%)
+\item Explicit risk aversion only pays on dangerous terrain: none at 0.1 (rollout (mean) dominates), with the chance constraint, about 3 points fewer failures at 0.15 and about 7 at 0.25 (24.8$\to$17.4\%, $\delta{=}0.2$), each for 6--8 points of science; chance constraint gets similar or lower failure with more science than CVaR at every level
 \end{outline}
 
 \begin{table}[!t]
@@ -208,12 +210,14 @@ none & 16.06 & 15.88 & 17.45 \\
 \IfFileExists{report/figures/hazard_sweep.pdf}{\def\hazardfig{}}{}
 \IfFileExists{figures/hazard_sweep.pdf}{\def\hazardfig{}}{}
 \ifdefined\hazardfig
-\begin{figure}[!t]
+\begin{figure*}[!t]
 \centering
-\includegraphics[width=\linewidth]{hazard_sweep.pdf}
+\includegraphics[width=0.8\textwidth]{hazard_sweep.pdf}
 \caption{TODO caption.}
+% Notes: failure rate and science vs. hazard prior (0.1/0.15/0.25), 500 paired missions each,
+% for greedy-cautious, rollout (mean), CVaR alpha=0.5, chance delta=0.3.
 \label{fig:hazard-sweep}
-\end{figure}
+\end{figure*}
 \fi
 
 %===========================================
@@ -234,7 +238,7 @@ TODO
 %===========================================
 TODO
 \begin{outline}
-\item Summary: planning halves failures at no science cost; further risk aversion buys a little more safety at a real science cost; planning matters most when sensing is poor or the battery is tight
+\item Summary: planning cuts failures sharply at no science cost; explicit risk aversion buys more safety only on dangerous terrain, at a real science cost, and the chance constraint does it better than CVaR; planning matters most when sensing is poor, the battery is tight, or the terrain is dangerous
 \item Future work: faster POMCP or tree reuse for deeper lookahead; mission-level risk budgets; spatially correlated hazards; continuous dynamics with a CBF safety filter
 \end{outline}
 
