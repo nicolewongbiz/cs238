@@ -5,16 +5,18 @@
 \usepackage{booktabs}
 \usepackage{url}
 \usepackage{cite}
+\usepackage{xcolor}
 \usepackage{cleveref}
 
 % Figures live in report/figures/ in the repo; on Overleaf, upload them to figures/.
 \graphicspath{{report/figures/}{figures/}}
 
 % Final report: 4-6 pages, conference style (https://aa228.stanford.edu/final-project/),
-% IEEE conference template. The prose must be in our own words. Every TODO is
-% ours to write; the %-notes under each heading list facts and numbers to cover
-% (full tables in README.md, explanations in docs/walkthrough.md). Delete the
-% notes before submitting.
+% IEEE conference template. The prose must be in our own words: every TODO is
+% ours to write. The gray outline bullets are facts and numbers to cover
+% (full tables in README.md, explanations in docs/walkthrough.md); replace them
+% with prose and delete them before submitting.
+\newenvironment{outline}{\color{gray}\small\begin{itemize}\setlength{\itemsep}{0pt}}{\end{itemize}}
 
 \begin{document}
 
@@ -34,13 +36,12 @@ tamiro@stanford.edu}
 
 \begin{abstract}
 TODO
-% Notes: problem (science vs. risk for a rover, POMDP); approach (RockSample
-% base + battery + hidden terrain hazards; exact factored belief; rollout
-% planner with CVaR / chance-constrained scoring; SARSOP reference); headline
-% results: rollout vs. greedy-cautious failure rates; Pareto frontier.
-% PENDING: hazard results are being re-run after the timeout fix (Dec 2); the
-% old "extreme risk aversion backfires" finding was mostly that bug. Use the
-% new numbers in README.md once they're in.
+\begin{outline}
+\item Problem: rover maximizing science under a finite battery and uncertain terrain; POMDP
+\item Model: RockSample(7,8) + battery budget + hidden safe/rough/trap terrain
+\item Method: exact factored belief; rollout planner with CVaR or chance-constrained scoring; SARSOP reference
+\item Results: hazard frontier (PENDING re-run); rollout's lead over greedy grows from $+0.5$ to $+5.9$ as the sensor degrades; with a tight battery, rollout closes 77\% of the gap to optimal
+\end{outline}
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -51,36 +52,47 @@ POMDP, risk-aware planning, rollout, CVaR, chance constraints, planetary rovers
 \section{Introduction}
 %===========================================
 TODO
-% Notes: why rovers must trade science for safety; why it is sequential and
-% partially observable (hidden rock value, hidden terrain, noisy sensors,
-% finite battery); our contributions as a short list:
-%   - extended RockSample(7,8) with a battery and hidden safe/rough/trap terrain;
-%   - exact factored belief, fair heuristic baselines, SARSOP reference;
-%   - risk-aware rollout (CVaR, chance constraint) and what it took to make it work;
-%   - experiments: sensor noise, battery budget (incl. vs. SARSOP), science-vs-failure frontier.
+\begin{outline}
+\item Motivation: a rover far from Earth must choose sites, measurements and routes autonomously; scientific value is hidden until measured; terrain can immobilize it; energy is limited
+\item Why sequential: each action changes position, energy and knowledge; observations change which later actions are worth taking
+\item Why partially observable: hidden rock value, hidden terrain class, noisy sensors
+\item Contributions:
+  \begin{itemize}
+  \item RockSample(7,8) extended with a battery and hidden terrain hazards with noisy scans
+  \item exact factored belief; fair heuristic baselines; SARSOP near-optimal reference
+  \item risk-aware rollout (CVaR, chance constraint) and the fixes needed to make it work
+  \item experiments: sensor noise, battery budget (incl.\ vs.\ SARSOP), science vs.\ failure frontier
+  \end{itemize}
+\end{outline}
 
 %===========================================
 \section{Related Work}
 %===========================================
-TODO (sources to discuss: RockSample~\cite{Smith2004}, SARSOP~\cite{Kurniawati2008}, rollout~\cite{Bertsekas1997}, multi-policy rollout~\cite{Chang2004}, POMCP~\cite{Silver2010}, CVaR~\cite{Rockafellar2000}, constrained POMDPs~\cite{Lee2018}, textbook~\cite{Kochenderfer2022})
-% Notes: point-based offline solvers vs. online planning; risk measures
-% (CVaR) vs. chance constraints; where our per-decision chance constraint
-% sits relative to mission-level constrained planning (Lee et al.).
+TODO
+\begin{outline}
+\item RockSample benchmark~\cite{Smith2004}: rover with hidden rock values and a distance-dependent sensor
+\item SARSOP~\cite{Kurniawati2008}: point-based offline solver; samples beliefs reachable under near-optimal behavior; our reference
+\item Rollout algorithms~\cite{Bertsekas1997}: improve a base policy by one-step lookahead
+\item Multi-policy (parallel) rollout~\cite{Chang2004}: score several base policies; basis of our return-home option
+\item POMCP~\cite{Silver2010}: Monte Carlo tree search over histories
+\item CVaR~\cite{Rockafellar2000}: risk measure, mean of the worst $\alpha$-fraction of outcomes
+\item Constrained POMDP planning~\cite{Lee2018}: mission-level cost constraints; contrast with our per-decision chance constraint
+\item Textbook~\cite{Kochenderfer2022}: POMDPs, belief updates, rollout, MCTS
+\end{outline}
 
 %===========================================
 \section{Problem Formulation}
 %===========================================
 TODO
-% Notes (exact values, see docs/walkthrough.md section 3):
-% - Base RockSample(7,8): 7x7 grid, start (0,3), 8 rocks good/bad (prior 0.5),
-%   actions N/S/E/W, sample, check_i; rewards +10 good, -10 bad, +10 exit east,
-%   -100 illegal; gamma = 0.95; 12,545 states; sensor accuracy
-%   (1 + 2^{-d/d_0})/2 with d_0 = 20.
-% - Battery: move/check 1, sample 2; cannot pay -> stranded (-100, failure); observed.
-% - Hazards: each free cell hazardous w.p. 0.15; hazardous cell is a trap w.p. 0.3
-%   (else rough); trap -> immobilized (-100); moves reveal hazardous/safe; 4 scan
-%   actions, 90% accurate, can't tell rough from trap.
-% - Failure = rover does not return to base (stranded, trapped, timeout at 200 steps).
+\begin{outline}
+\item Base RockSample(7,8): $7\times 7$ grid, start $(0,3)$, 8 rocks good/bad (prior 0.5), $\gamma = 0.95$, 12,545 states
+\item Actions: N/S/E/W, sample, check$_i$; rewards $+10$ good sample, $-10$ bad sample, $+10$ exit east (return to base), $-100$ illegal action
+\item Sensor: check$_i$ correct with probability $\tfrac{1}{2}(1 + 2^{-d/d_0})$, $d$ = distance to rock, $d_0 = 20$
+\item Battery: move/check cost 1, sample 2; an action the battery can't pay for strands the rover ($-100$); battery observed
+\item Hazards: each free cell hazardous w.p.\ 0.15; a hazardous cell is a trap w.p.\ 0.3, otherwise rough; trap immobilizes ($-100$); rough costs extra energy
+\item Observations: every move reveals hazardous/safe for the cell entered; 4 scan actions read a neighbouring cell, 90\% accurate, can't tell rough from trap
+\item Failure: rover does not return to base (stranded, trapped, or still out at 200 steps)
+\end{outline}
 
 %===========================================
 \section{Methods}
@@ -88,38 +100,52 @@ TODO
 
 \subsection{Belief}
 TODO
-% Notes: exact factored belief: P(good) per rock, P(hazard) and P(trap) per
-% cell; Bayes updates; position and battery observed.
+\begin{outline}
+\item Position and battery observed; rocks and cells independent, each observation informs one of them
+\item Exact factored belief: $P(\text{good})$ per rock; $P(\text{hazard})$, $P(\text{trap})$ per cell
+\item Bayes update for checks and scans; entering a cell reveals it ($P(\text{trap}) = 0$ once survived)
+\end{outline}
 
 \subsection{Baselines and Reference}
 TODO
-% Notes: nearest-target, greedy, greedy-battery (return-home rule),
-% greedy-cautious (lower-risk moves, scan before entering); SARSOP (base model,
-% and 5x5 map with battery in the state).
+\begin{outline}
+\item Nearest-target (ignores the sensor) and greedy expected value (check uncertain rocks, then chase the best one)
+\item Greedy-battery: greedy plus a return-home rule; never strands
+\item Greedy-cautious: lower-trap-risk moves, scans an uncertain cell before entering
+\item SARSOP: base model (300 s solve, bounds $[20.92, 24.76]$); $5\times 5$ map with the battery in the state
+\end{outline}
 
 \subsection{Risk-Aware Rollout Planner}
 TODO
-% Notes: one-step lookahead, 20 sampled worlds per action, common random
-% numbers; scoring by mean, CVaR_alpha, or chance constraint P(fail) <= delta.
-% The five fixes (walkthrough section 9): exact immediate risk with
-% survival-conditioned rollouts; switching rule (keep base action unless better
-% by 2 paired s.e.); return-home option; failure includes timeouts; rollouts
-% simulate to the real mission deadline and a lost mission costs its full -100.
-% POMCP briefly (implemented; limited by Python speed).
+\begin{outline}
+\item One-step lookahead: per action, 20 worlds sampled from the belief, base policy finishes the mission; same worlds for every action (common random numbers)
+\item Scores: mean return; CVaR$_\alpha$ (mean of the worst $\alpha$-fraction); chance constraint $P(\text{fail}) \le \delta$
+\item Fixes that made it work: exact immediate risk with survival-conditioned rollouts; keep the base action unless beaten by 2 paired standard errors; return-home option; rollouts to the real mission deadline with a lost mission at full $-100$
+\item POMCP implemented; limited by Python speed (trails greedy at 1000 simulations per step)
+\end{outline}
 
 %===========================================
 \section{Experiments}
 %===========================================
 TODO
-% Notes: paired missions (episode i has the same hidden world for every
-% policy); 200-2000 missions per point; metrics: discounted return, science
-% (10 good - 10 bad samples), failure rate, steps; SARSOP 300 s solves;
-% 500-mission hazard runs on FarmShare; code: github.com/nicolewongbiz/cs238.
+\begin{outline}
+\item Paired evaluation: mission $i$ has the same hidden world for every policy; results independent of parallelism
+\item 200--2000 missions per point; hazard runs at 500 missions on FarmShare
+\item Metrics: discounted return; science (sample reward per mission); failure rate; steps
+\item Code and data: \url{https://github.com/nicolewongbiz/cs238}
+\end{outline}
 
 %===========================================
 \section{Results}
 %===========================================
 TODO
+\begin{outline}
+\item Base model (\cref{tab:base}): using the sensor matters most; rollout $+0.44 \pm 0.24$ over greedy (paired); SARSOP about 4 points higher
+\item Sensor noise (\cref{fig:sensor}): greedy collapses (17.7 $\to$ 8.4) while rollout degrades gracefully (18.2 $\to$ 14.3); SARSOP lower bounds rise steadily with sensor quality
+\item Battery on $7\times 7$: return-home rule removes all stranding; rollout $+2.1$ over greedy-battery at capacity 25
+\item Battery vs.\ SARSOP (\cref{tab:battery}): at capacity 16, optimal keeps 93\% of its unconstrained value, the heuristic loses about 3 points; rollout closes 77\% of the gap at capacity 12
+\item Hazards (\cref{fig:pareto}): PENDING re-run after the deadline fix
+\end{outline}
 
 \begin{table}[!t]
 \centering
@@ -144,8 +170,7 @@ SARSOP          & $21.26 \pm 0.14$  & 3.83 / 0.10 \\
 \centering
 \includegraphics[width=\textwidth]{sensor_half_eff_dist.pdf}
 \caption{TODO caption.}
-% Notes: sensor half-efficiency distance d_0 in {5,10,20,40}; 200 paired missions;
-% greedy collapses (17.7 -> 8.4) while rollout degrades gracefully (18.2 -> 14.3).
+% Notes: sensor half-efficiency distance d_0 in {5,10,20,40}; 200 paired missions.
 \label{fig:sensor}
 \end{figure*}
 
@@ -173,8 +198,7 @@ none & 16.06 & 15.88 & 17.45 \\
 \centering
 \includegraphics[width=\linewidth]{pareto_hazard0.15_col.pdf}
 \caption{TODO caption.}
-% Notes: science vs. failure rate, hazard prior 0.15, 500 paired missions.
-% PENDING re-run after the timeout fix: replace this figure and its numbers.
+% PENDING re-run after the deadline fix: replace this figure and its numbers.
 \label{fig:pareto}
 \end{figure}
 
@@ -194,36 +218,76 @@ none & 16.06 & 15.88 & 17.45 \\
 \section{Discussion and Limitations}
 %===========================================
 TODO
-% Notes (walkthrough section 13): one-step lookahead with heuristic bases;
-% chance constraint is per decision, not a mission-level guarantee, and not
-% monotone in delta (20 rollouts -> estimates in steps of 0.05); the fixes are
-% part of the method; SARSOP only for the base model and small battery maps;
-% simplified world (grid, independent hazards, known rock positions, one rover);
-% CBF extension not attempted; 200-500 missions per point.
+\begin{outline}
+\item One-step lookahead with heuristic base policies: risk aversion mostly shapes the next action
+\item The first risk-averse planners failed more often than the risk-neutral one; what caused it (rare events, winner's curse, no way to stop exploring, invisible deadline) and how each was fixed
+\item Chance constraint is per decision, not a mission-level guarantee; 20 rollouts give failure estimates in steps of 0.05
+\item SARSOP covers only the base model and small battery maps
+\item Simplified world: grid moves, independent hazards, known rock positions, one rover; CBF extension not attempted
+\item 200--500 missions per point; neighbouring frontier points within 1--2 standard errors
+\end{outline}
 
 %===========================================
 \section{Conclusion and Future Work}
 %===========================================
 TODO
-% Notes: future work: faster POMCP / tree reuse for deeper lookahead;
-% mission-level chance constraints (risk budget); spatially correlated hazards;
-% continuous dynamics with a CBF safety filter.
+\begin{outline}
+\item Summary of findings (fill in after the hazard re-run)
+\item Future work: faster POMCP or tree reuse for deeper lookahead; mission-level risk budgets; spatially correlated hazards; continuous dynamics with a CBF safety filter
+\end{outline}
 
 %===========================================
 \section*{Group Contributions}
 %===========================================
 TODO
-% Required by the course; who did what (model, planners, sweeps, figures, writing).
+\begin{outline}
+\item Nicole: (confirm) model extensions (battery, hazards), planners, SARSOP integration, Pareto experiments, FarmShare runs
+\item Tamir: (confirm) sweep pipeline and sensor-noise sweep, battery-capacity sweep, code review (found the deadline bug)
+\item Writing: who wrote which sections
+\end{outline}
 
 %===========================================
 \section*{AI Disclosure}
 %===========================================
 TODO
-% Proposal: ChatGPT and Gemini for brainstorming. Since then: Claude Code to
-% write, test and debug code (which we reviewed, tested and can explain) and to
-% help draft the status update. This report is written in our own words.
+\begin{outline}
+\item Proposal: ChatGPT and Gemini for brainstorming
+\item Claude Code: wrote, tested and debugged code, which we reviewed, tested and can explain; helped draft the status update (allowed by staff on Ed)
+\item This report is written in our own words
+\end{outline}
 
-\bibliographystyle{IEEEtran}
-\bibliography{references}
+% References are embedded here, so Overleaf needs no .bib file.
+% Entries marked VERIFY were written from memory: check them against the papers.
+\begin{thebibliography}{8}
+
+\bibitem{Smith2004}
+T.~Smith and R.~Simmons, ``Heuristic search value iteration for {POMDPs},'' in \emph{Proc. Conf. Uncertainty in Artificial Intelligence (UAI)}, 2004.
+
+\bibitem{Kurniawati2008}
+H.~Kurniawati, D.~Hsu, and W.~S. Lee, ``{SARSOP}: Efficient point-based {POMDP} planning by approximating optimally reachable belief spaces,'' in \emph{Proc. Robotics: Science and Systems (RSS)}, 2008.
+
+% VERIFY
+\bibitem{Bertsekas1997}
+D.~P. Bertsekas, J.~N. Tsitsiklis, and C.~Wu, ``Rollout algorithms for combinatorial optimization,'' \emph{Journal of Heuristics}, vol.~3, no.~3, pp.~245--262, 1997.
+
+% VERIFY
+\bibitem{Chang2004}
+H.~S. Chang, R.~Givan, and E.~K.~P. Chong, ``Parallel rollout for online solution of partially observable {Markov} decision processes,'' \emph{Discrete Event Dynamic Systems}, vol.~14, no.~3, pp.~309--341, 2004.
+
+\bibitem{Silver2010}
+D.~Silver and J.~Veness, ``{Monte-Carlo} planning in large {POMDPs},'' in \emph{Advances in Neural Information Processing Systems (NeurIPS)}, 2010.
+
+% VERIFY
+\bibitem{Rockafellar2000}
+R.~T. Rockafellar and S.~Uryasev, ``Optimization of conditional value-at-risk,'' \emph{Journal of Risk}, vol.~2, no.~3, pp.~21--41, 2000.
+
+% VERIFY
+\bibitem{Lee2018}
+J.~Lee, G.-H. Kim, P.~Poupart, and K.-E. Kim, ``{Monte-Carlo} tree search for constrained {POMDPs},'' in \emph{Advances in Neural Information Processing Systems (NeurIPS)}, 2018.
+
+\bibitem{Kochenderfer2022}
+M.~J. Kochenderfer, T.~A. Wheeler, and K.~H. Wray, \emph{Algorithms for Decision Making}. MIT Press, 2022.
+
+\end{thebibliography}
 
 \end{document}
