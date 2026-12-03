@@ -1,0 +1,217 @@
+\documentclass[twoside,11pt]{article}
+
+\usepackage{aa228-jmlr2e}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{url}
+\usepackage{cleveref}
+\usepackage{subcaption}
+
+% Figures live in report/figures/ in the repo; on Overleaf, upload them to figures/.
+\graphicspath{{report/figures/}{figures/}}
+
+% Final report: 4-6 pages, conference style (https://aa228.stanford.edu/final-project/).
+% The prose must be in our own words. Every TODO is ours to write; the %-notes
+% under each heading list facts and numbers to cover (full tables in README.md,
+% explanations in docs/walkthrough.md). Delete the notes before submitting.
+
+\begin{document}
+
+\title{Risk-Aware Scientific Exploration on Mars}
+\newcommand{\shorttitle}{Risk-Aware Mars Rover Exploration}
+
+\name{Nicole Wong}
+\email{nicolew6@stanford.edu}
+
+\name{Tamir Ovadia}
+\email{tamiro@stanford.edu}
+
+\maketitle
+
+\begin{abstract}
+TODO
+% Notes: problem (science vs. risk for a rover, POMDP); approach (RockSample
+% base + battery + hidden terrain hazards; exact factored belief; rollout
+% planner with CVaR / chance-constrained scoring; SARSOP reference); headline
+% results: rollout halves mission failures vs. a hazard-aware heuristic
+% (13.6% vs 26.6%) at equal science; frontier reaches 9.6% failures; extreme
+% risk aversion backfires.
+\end{abstract}
+
+%===========================================
+\section{Introduction}
+%===========================================
+TODO
+% Notes: why rovers must trade science for safety; why it is sequential and
+% partially observable (hidden rock value, hidden terrain, noisy sensors,
+% finite battery); our contributions as a short list:
+%   - extended RockSample(7,8) with a battery and hidden safe/rough/trap terrain;
+%   - exact factored belief, fair heuristic baselines, SARSOP reference;
+%   - risk-aware rollout (CVaR, chance constraint) and what it took to make it work;
+%   - experiments: sensor noise, battery budget (incl. vs. SARSOP), science-vs-failure frontier.
+
+%===========================================
+\section{Related Work}
+%===========================================
+TODO (sources to discuss: \citet{Smith2004}, \citet{Kurniawati2008}, \citet{Bertsekas1997}, \citet{Chang2004}, \citet{Silver2010}, \citet{Rockafellar2000}, \citet{Lee2018}, \citet{Kochenderfer2022})
+% Notes: RockSample benchmark \citep{Smith2004}; point-based offline solvers,
+% SARSOP \citep{Kurniawati2008}; online planning: rollout
+% \citep{Bertsekas1997}, multi-policy rollout \citep{Chang2004}, POMCP
+% \citep{Silver2010}; risk measures: CVaR \citep{Rockafellar2000};
+% constrained POMDP planning \citep{Lee2018}; textbook \citep{Kochenderfer2022}.
+
+%===========================================
+\section{Problem Formulation}
+%===========================================
+TODO
+% Notes (exact values, see docs/walkthrough.md section 3):
+% - Base RockSample(7,8): 7x7 grid, start (0,3), 8 rocks good/bad (prior 0.5),
+%   actions N/S/E/W, sample, check_i; rewards +10 good, -10 bad, +10 exit east,
+%   -100 illegal; gamma = 0.95; 12,545 states; sensor accuracy
+%   (1 + 2^{-d/d_0})/2 with d_0 = 20.
+% - Battery: move/check 1, sample 2; cannot pay -> stranded (-100, failure); observed.
+% - Hazards: each free cell hazardous w.p. 0.15; hazardous cell is a trap w.p. 0.3
+%   (else rough); trap -> immobilized (-100); moves reveal hazardous/safe; 4 scan
+%   actions, 90% accurate, can't tell rough from trap.
+% - Failure = rover does not return to base (stranded, trapped, timeout at 200 steps).
+
+%===========================================
+\section{Methods}
+%===========================================
+
+\subsection{Belief}
+TODO
+% Notes: exact factored belief: P(good) per rock, P(hazard) and P(trap) per
+% cell; Bayes updates; position and battery observed.
+
+\subsection{Baselines and Reference}
+TODO
+% Notes: nearest-target, greedy, greedy-battery (return-home rule),
+% greedy-cautious (lower-risk moves, scan before entering); SARSOP (base model,
+% and 5x5 map with battery in the state).
+
+\subsection{Risk-Aware Rollout Planner}
+TODO
+% Notes: one-step lookahead, 20 sampled worlds per action, common random
+% numbers; scoring by mean, CVaR_alpha, or chance constraint P(fail) <= delta.
+% The four fixes (walkthrough section 9): exact immediate risk with
+% survival-conditioned rollouts; switching rule (keep base action unless better
+% by 2 paired s.e.); return-home option; failure includes timeouts.
+% POMCP briefly (implemented; limited by Python speed).
+
+%===========================================
+\section{Experiments}
+%===========================================
+TODO
+% Notes: paired missions (episode i has the same hidden world for every
+% policy); 200-2000 missions per point; metrics: discounted return, science
+% (10 good - 10 bad samples), failure rate, steps; SARSOP 300 s solves;
+% 500-mission hazard runs on FarmShare; code: github.com/nicolewongbiz/cs238.
+
+%===========================================
+\section{Results}
+%===========================================
+TODO
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{lrc}
+\toprule
+Policy & Return & Good / bad samples \\
+\midrule
+Random          & $-74.28 \pm 0.53$ & 0.03 / 0.03 \\
+Nearest-target  &  $2.10 \pm 0.35$  & 3.99 / 4.01 \\
+Greedy          & $17.00 \pm 0.12$  & 3.76 / 0.24 \\
+Rollout         & $17.22 \pm 0.36$  & 3.85 / 0.05 \\
+POMCP           & $16.14 \pm 0.36$  & 3.85 / 0.12 \\
+SARSOP          & $21.26 \pm 0.14$  & 3.83 / 0.10 \\
+\bottomrule
+\end{tabular}
+\caption{TODO caption. % RockSample(7,8), discounted return mean +/- s.e.; 2000 missions (200 for rollout and POMCP).
+}
+\label{tab:base}
+\end{table}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{sensor_half_eff_dist.pdf}
+\caption{TODO caption. % Sensor half-efficiency distance d_0 in {5,10,20,40}; 200 paired missions; greedy collapses (17.7 -> 8.4) while rollout degrades gracefully (18.2 -> 14.3).
+}
+\label{fig:sensor}
+\end{figure*}
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{lrrr}
+\toprule
+Battery & Greedy-battery & Rollout & SARSOP \\
+\midrule
+8    &  6.98 &  8.15 &  8.15 \\
+12   & 10.34 & 12.85 & 13.59 \\
+16   & 13.29 & 14.36 & 16.24 \\
+24   & 15.92 & 15.77 & 17.37 \\
+none & 16.06 & 15.88 & 17.45 \\
+\bottomrule
+\end{tabular}
+\caption{TODO caption. % RockSample(5,4) with a battery; discounted return over 1000 paired missions (s.e. <= 0.3); no policy here ever strands; SARSOP re-solved per capacity and converged except at 24.
+}
+\label{tab:battery}
+\end{table}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{pareto_hazard0.15.pdf}
+\caption{TODO caption. % Science vs. failure rate, hazard prior 0.15, 500 paired missions; frontier rollout (mean) -> chance delta=0.3 -> CVaR alpha=0.5 (9.6% failures).
+}
+\label{fig:pareto}
+\end{figure}
+
+% Hazard-prior summary (0.1 / 0.15 / 0.25): appears once FarmShare runs are in.
+\IfFileExists{report/figures/hazard_sweep.pdf}{\def\hazardfig{}}{}
+\IfFileExists{figures/hazard_sweep.pdf}{\def\hazardfig{}}{}
+\ifdefined\hazardfig
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{hazard_sweep.pdf}
+\caption{TODO caption.}
+\label{fig:hazard-sweep}
+\end{figure}
+\fi
+
+%===========================================
+\section{Discussion and Limitations}
+%===========================================
+TODO
+% Notes (walkthrough section 13): one-step lookahead with heuristic bases;
+% chance constraint is per decision, not a mission-level guarantee, and not
+% monotone in delta (20 rollouts -> estimates in steps of 0.05); the fixes are
+% part of the method; SARSOP only for the base model and small battery maps;
+% simplified world (grid, independent hazards, known rock positions, one rover);
+% CBF extension not attempted; 200-500 missions per point.
+
+%===========================================
+\section{Conclusion and Future Work}
+%===========================================
+TODO
+% Notes: future work: faster POMCP / tree reuse for deeper lookahead;
+% mission-level chance constraints (risk budget); spatially correlated hazards;
+% continuous dynamics with a CBF safety filter.
+
+%===========================================
+\section*{Group Contributions}
+%===========================================
+TODO
+% Required by the course; who did what (model, planners, sweeps, figures, writing).
+
+%===========================================
+\section*{AI Disclosure}
+%===========================================
+TODO
+% Proposal: ChatGPT and Gemini for brainstorming. Since then: Claude Code to
+% write, test and debug code (which we reviewed, tested and can explain) and to
+% help draft the status update. This report is written in our own words.
+
+\bibliography{references}
+
+\end{document}
