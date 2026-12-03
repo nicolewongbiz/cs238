@@ -15,7 +15,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from .belief import RockBelief
-from .env import SAMPLE, RockSampleEnv
+from .env import MOVES, ROUGH, SAMPLE, RockSampleEnv
 from .policies import Policy
 
 
@@ -51,6 +51,8 @@ def run_episode(
         exiting = env.is_exit(s, a)
         returned |= exiting
         sp, o, r = env.step(s, a, rng)
+        if env.hazards_on and a in MOVES and sp.pos != s.pos and sp.hazards[env.cell(sp.pos)] == ROUGH:
+            energy += env.cfg.hazard_energy  # extra energy to get through rough terrain
         disc += env.cfg.discount**t * r
         total += r
         b = b.update(env, a, o)

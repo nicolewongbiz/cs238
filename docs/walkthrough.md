@@ -235,12 +235,13 @@ Monte Carlo tree search over histories (Silver & Veness, 2010; *Algorithms for D
 
 ## 9. Making risk-aware rollout actually work
 
-The first version of the risk-averse planners **failed more often than the risk-neutral one** (CVaR 0.2: 34.5%, δ = 0: 38.5%, mean: 17%). That is worth understanding, and it makes a good discussion point. Four causes, four fixes:
+The first version of the risk-averse planners **failed more often than the risk-neutral one** (CVaR 0.2: 34.5%, δ = 0: 38.5%, mean: 17%). That is worth understanding, and it makes a good discussion point. Five causes, five fixes:
 
 1. **Rare-event blindness → exact immediate risk.** The decision that matters is "do I step into this possibly-trapped cell?" (P(trap) ≈ 0.045). With 20 sampled worlds, that cell is a trap in none of them most of the time, so the planner literally didn't see the risk of its next step. Fix: the risk of the action itself is computed **exactly** from the belief (`immediate_risk`): P(trap) of the target cell, or 1 if the battery can't pay. Rollouts then simulate only the rest of the mission, in worlds where the rover survives that step (trap worlds are re-drawn as rough or safe in the right proportions). Value = p·(failure penalty) + (1 − p)·(simulated value); P(fail) = p + (1 − p)·(simulated failure rate). CVaR is taken over that mixture.
 2. **Winner's curse → switching rule (`switch_z=2`).** A −100 outcome makes value estimates very noisy, and taking the best of about 12 noisy estimates mostly picks noise: the planner dithered (69 steps) and did worse than its base. Fix: keep the base policy's action unless another is better by more than 2 paired standard errors. Rollout then beats its base on both return and failure rate.
 3. **No way to stop exploring → return-home option.** With one step of lookahead, every action's future is simulated with the *exploring* base policy, so "end the mission now" was never an option, and that is the main way to trade science for safety. Fix (multi-policy rollout): also score "drive home now," simulated with `ReturnHomePolicy`.
 4. **Stalling looked "safe" → failure means not returning.** Extreme CVaR learned to stall (discounting makes a later failure look smaller), and timeouts weren't counted as failures. Fix: a mission fails whenever the rover doesn't come home, including timeouts.
+5. **The planner couldn't see the deadline → simulate to it, at full cost** (found in Tamir's review). Simulated missions stopped at 60 steps and counted as safe, and the planner didn't know how many of the 200 steps were left, so stalling still looked safe *inside the planner*: at CVaR 0.05, 19 of 32 sampled failures were timeouts. Fix: the planner counts its steps, simulates each future out to the real deadline, and treats being out of time like being stranded (−100). That alone wasn't enough (15 of 32 still timed out), because −100 about 190 steps away is discounted to 100 × 0.95¹⁹⁰ ≈ 0.006. So a lost mission now costs its full −100 whenever it happens (`undiscounted_failure=True`). On 32 missions, timeouts drop to zero for every planner.
 
 With hazards off, none of this changes the planner's choices (no extra random draws, same scores), so all earlier results reproduce exactly.
 
@@ -325,6 +326,8 @@ A simple return-home rule removes all battery risk, because energy use is determ
 At capacity 16 the optimal policy keeps 93% of its unconstrained value, while the heuristic loses about 3 points: choosing *which* rocks to spend energy on matters. Rollout closes 77% of the gap at capacity 12 and 36% at 16. At capacity 8 no science is affordable, and rollout correctly drives straight home.
 
 ### 12.5 Terrain hazards: science vs. failure (hazard prior 0.15; 500 missions)
+
+*Being re-run with fix 5 (section 9). The table below predates it: the extreme-CVaR rows are mostly timeouts caused by the planner not seeing the deadline.*
 
 | Policy | Science | Failed |
 |---|---|---|

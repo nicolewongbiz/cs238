@@ -77,7 +77,7 @@ def candidate_actions(env: RockSampleEnv, belief: RockBelief, certain: float = 0
             a = env.scan_action(d)
             target = env.scan_target(belief.pos, a)
             c = None if target is None else env.cell(target)
-            if c is not None and belief.p_trap[c] > 0 and certain < belief.p_hazard[c] < 1.0 - certain:
+            if c is not None and certain < belief.p_hazard[c] < 1.0 - certain:
                 acts.append(a)
     return acts
 
@@ -90,11 +90,15 @@ def base_rollout(
     rng: np.random.Generator,
     horizon: int,
     first_action: int | None = None,
+    timeout_penalty: float | None = None,
 ) -> tuple[float, bool, float]:
     """Follow `base` from (s, b) for up to `horizon` steps, optionally taking
     `first_action` first. Returns (discounted return, failed, undiscount), where
     failed means the episode ended without returning to base and adding
     `undiscount` to the return counts the final (failure) reward undiscounted.
+    If `timeout_penalty` is given, `horizon` is the mission's remaining steps:
+    still being out when they run out is a failure and costs that penalty.
+    Otherwise `horizon` only truncates the lookahead (POMCP leaf estimates).
     The belief is updated exactly, so the base policy sees what the rover would know."""
     gamma = env.cfg.discount
     base.reset(env)
@@ -111,6 +115,8 @@ def base_rollout(
         disc *= gamma
         b = b.update(env, a, o)
         a = None
+    if timeout_penalty is not None:  # out of mission time without returning
+        return ret + disc * timeout_penalty, True, timeout_penalty * (1.0 - disc)
     return ret, False, 0.0
 
 
@@ -130,7 +136,7 @@ class RolloutPlanner(Policy):
     def __init__(
         self,
         num_rollouts: int = 20,
-        horizon: int = 60,
+        horizon: int | None = None,
         risk_alpha: float = 1.0,
         base_policy: Callable[[], Policy] = GreedyExpectedValuePolicy,
         seed: int = 0,
@@ -159,6 +165,7 @@ class RolloutPlanner(Policy):
         self.env = env
         self.base = self.make_base()
         self.home = ReturnHomePolicy()
+        self.t = 0  # steps taken this episode (act is called once per step)
         if rng is not None:
             self.rng = rng
 
@@ -183,6 +190,12 @@ class RolloutPlanner(Policy):
         if belief.terminal:
             return EAST
         env, n = self.env, self.num_rollouts
+        # Rollouts run to the end of the mission: a rover still out after
+        # max_steps fails, so stalling must look as bad here as it is.
+        steps_left = env.cfg.max_steps - self.t
+        self.t += 1
+        horizon = steps_left if self.horizon is None else min(self.horizon, steps_left)
+        timeout_penalty = env.cfg.depletion_penalty if horizon == steps_left else None
         actions = candidate_actions(env, belief)
         a_base = None
         if self.switch_z > 0:
@@ -219,7 +232,7 @@ class RolloutPlanner(Policy):
                     for s, u in zip(states, fix_u)
                 ]
             outcomes = [
-                base_rollout(env, follow, s, belief, np.random.default_rng(sd), self.horizon, a)
+                base_rollout(env, follow, s, belief, np.random.default_rng(sd), horizon, a, timeout_penalty)
                 for s, sd in zip(worlds, seeds)
             ]
             ret = np.array([o[0] + (o[2] if self.undiscounted_failure else 0.0) for o in outcomes])

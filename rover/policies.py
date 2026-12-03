@@ -208,7 +208,7 @@ class CautiousGreedyPolicy(BatteryAwareGreedyPolicy):
         c = next_cell(a)
         if c is not None:
             i = env.cell(c)
-            if belief.p_trap[i] > 0 and self.scan_lo < belief.p_hazard[i] < self.scan_hi and i not in self.scanned:
+            if self.scan_lo < belief.p_hazard[i] < self.scan_hi and i not in self.scanned:
                 self.scanned.add(i)
                 return env.scan_action(a)
         return a
@@ -222,4 +222,10 @@ class ReturnHomePolicy(CautiousGreedyPolicy):
     name = "return-home"
 
     def act(self, belief):
-        return self._move(belief, None)
+        a = self._move(belief, None)
+        env = self.env
+        if a != EAST and env.cfg.battery_capacity is not None:  # a scan: keep the reserve for the drive home
+            s = State(belief.pos, (False,) * env.cfg.num_rocks, False, belief.battery)
+            if env.is_stranded(s, a) or env.transition(s, a)[0].battery < self.exit_energy(belief.pos, belief):
+                return EAST
+        return a

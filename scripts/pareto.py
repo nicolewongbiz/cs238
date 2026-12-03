@@ -6,7 +6,8 @@
 Every point is evaluated on the same missions (paired), on RockSample(7,8)
 with terrain hazards. The CVaR family sweeps alpha and the chance-constrained
 family sweeps delta; all rollout planners use greedy-cautious as the base
-policy, the switch_z rule and the return-home option. Results go to results/pareto_hazard{p}.csv.
+policy, the switch_z rule, the return-home option, and count a lost mission
+(trap, stranded, or out of time) at its full -100 whenever it would happen. Results go to results/pareto_hazard{p}.csv.
 """
 
 import argparse
@@ -24,7 +25,7 @@ from rover.planners import RolloutPlanner
 def configs(args):
     """(family, parameter, policy) for every point on the plot."""
     kw = dict(num_rollouts=args.rollouts, base_policy=CautiousGreedyPolicy, switch_z=args.switch_z,
-              home_option=True, seed=args.seed)
+              home_option=True, undiscounted_failure=True, seed=args.seed)
     yield "baseline", "greedy", GreedyExpectedValuePolicy()
     yield "baseline", "greedy-cautious", CautiousGreedyPolicy()
     yield "rollout", "mean", RolloutPlanner(**kw)

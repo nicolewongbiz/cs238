@@ -170,3 +170,47 @@ def test_chance_constraint_reduces_failures():
 def test_sarsop_export_refuses_hazards(tmp_path):
     with pytest.raises(NotImplementedError):
         write_pomdp(make_env(), tmp_path / "m.pomdp")
+
+
+# ----- fixes from Tamir's review ----------------------------------------------
+from rover import GreedyExpectedValuePolicy, Policy, ReturnHomePolicy  # noqa: E402
+from rover.simulate import run_episode  # noqa: E402
+
+
+def test_rollout_respects_the_mission_time_limit():
+    """With 10 steps left and 7 needed to drive home, exploring times out;
+    the planner must see that and go home."""
+    env = RockSampleEnv(RoverConfig(max_steps=10))
+    assert evaluate(env, GreedyExpectedValuePolicy(), episodes=20)["failure_rate"] > 0.5
+    r = evaluate(env, RolloutPlanner(num_rollouts=4, home_option=True), episodes=20)
+    assert r["failure_rate"] == 0.0
+
+
+def test_energy_used_counts_rough_terrain():
+    class East(Policy):
+        def act(self, belief):
+            return EAST
+
+    env = make_env(hazard_prob=1.0, hazard_stuck_prob=0.0, hazard_energy=2)  # every free cell is rough
+    # (0,1) -> (1,1) rock cell, safe -> (2,1) rough -> exit: 3 moves + 2 extra
+    res = run_episode(env, East(), np.random.default_rng(0))
+    assert res.returned and res.energy_used == 3 + 2
+
+
+def test_return_home_never_strands_on_its_reserve():
+    probe = ReturnHomePolicy()
+    env0 = RockSampleEnv(RoverConfig(hazard_prob=0.3, hazard_stuck_prob=0.0, hazard_energy=1, battery_capacity=100))
+    probe.reset(env0)
+    reserve = probe.exit_energy(env0.cfg.start, RockBelief.initial(env0))
+    env = RockSampleEnv(RoverConfig(hazard_prob=0.3, hazard_stuck_prob=0.0, hazard_energy=1, battery_capacity=reserve))
+    r = evaluate(env, ReturnHomePolicy(), episodes=200)
+    assert r["failure_rate"] == 0.0
+
+
+def test_scans_work_without_traps():
+    env = make_env(hazard_stuck_prob=0.0)
+    b = RockBelief.initial(env)
+    assert env.scan_action(NORTH) in candidate_actions(env, b)
+    b1 = b.update(env, env.scan_action(NORTH), OBS_HAZARD)
+    assert b1.p_hazard[env.cell((0, 2))] > b.p_hazard[env.cell((0, 2))]
+    assert b1.p_trap[env.cell((0, 2))] == 0.0

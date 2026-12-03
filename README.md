@@ -131,6 +131,8 @@ Baselines: `greedy` ignores hazards; `greedy-cautious` prefers lower-risk moves 
 - **Switching rule** (`switch_z=2`): keep the base action unless another is better by 2 paired standard errors. Without it, −100 outcomes make value estimates noisy enough that rollout dithers and does worse than its base.
 - **Return-home option**: also score "stop exploring and drive home now." One-step lookahead over an exploring base policy otherwise can't represent ending the mission early, the main way to trade science for safety.
 
+**Being re-run (Dec 2).** Tamir's review found that the planner couldn't see the 200-step mission limit: simulated missions stopped at 60 steps and counted as safe, and a deadline ~190 steps away is discounted to almost nothing. So stalling looked safe, and most of the extreme-CVaR "failures" below are timeouts caused by this (at CVaR 0.05, 19 of 32 sampled failures were timeouts). Fixed: rollouts now simulate to the real deadline, running out of time counts as a failure, and a lost mission costs its full −100 whenever it happens (`undiscounted_failure=True`). On 32 missions this removes every timeout. The figure and table below are from before the fix; all three hazard priors are being re-run at 500 missions.
+
 ![Science vs. failure rate](report/figures/pareto_hazard0.15.png)
 
 `python scripts/pareto.py --episodes 500` (run on FarmShare) then `python scripts/plot_pareto.py`: 500 paired missions per point, standard errors about ±1.5 points of failure rate and ±0.7 science.

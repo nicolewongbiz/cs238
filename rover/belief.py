@@ -96,7 +96,7 @@ class RockBelief:
             like_h = acc if o == OBS_HAZARD else 1.0 - acc
             p = b.p_hazard[c]
             denom = like_h * p + (1.0 - like_h) * (1.0 - p)
-            if denom > 0 and b.p_trap[c] > 0:  # cells already entered are known exactly
+            if denom > 0 and 0.0 < p < 1.0:  # cells already entered are known exactly
                 b.p_hazard[c] = like_h * p / denom
                 b.p_trap[c] = env.cfg.hazard_stuck_prob * b.p_hazard[c]
         elif env.is_check(a) and o != OBS_NONE:

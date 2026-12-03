@@ -37,9 +37,10 @@ TODO
 % Notes: problem (science vs. risk for a rover, POMDP); approach (RockSample
 % base + battery + hidden terrain hazards; exact factored belief; rollout
 % planner with CVaR / chance-constrained scoring; SARSOP reference); headline
-% results: rollout halves mission failures vs. a hazard-aware heuristic
-% (13.6% vs 26.6%) at equal science; frontier reaches 9.6% failures; extreme
-% risk aversion backfires.
+% results: rollout vs. greedy-cautious failure rates; Pareto frontier.
+% PENDING: hazard results are being re-run after the timeout fix (Dec 2); the
+% old "extreme risk aversion backfires" finding was mostly that bug. Use the
+% new numbers in README.md once they're in.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -100,9 +101,10 @@ TODO
 TODO
 % Notes: one-step lookahead, 20 sampled worlds per action, common random
 % numbers; scoring by mean, CVaR_alpha, or chance constraint P(fail) <= delta.
-% The four fixes (walkthrough section 9): exact immediate risk with
+% The five fixes (walkthrough section 9): exact immediate risk with
 % survival-conditioned rollouts; switching rule (keep base action unless better
-% by 2 paired s.e.); return-home option; failure includes timeouts.
+% by 2 paired s.e.); return-home option; failure includes timeouts; rollouts
+% simulate to the real mission deadline and a lost mission costs its full -100.
 % POMCP briefly (implemented; limited by Python speed).
 
 %===========================================
@@ -171,8 +173,8 @@ none & 16.06 & 15.88 & 17.45 \\
 \centering
 \includegraphics[width=\linewidth]{pareto_hazard0.15_col.pdf}
 \caption{TODO caption.}
-% Notes: science vs. failure rate, hazard prior 0.15, 500 paired missions; frontier
-% rollout (mean) -> chance delta=0.3 -> CVaR alpha=0.5 (9.6% failures).
+% Notes: science vs. failure rate, hazard prior 0.15, 500 paired missions.
+% PENDING re-run after the timeout fix: replace this figure and its numbers.
 \label{fig:pareto}
 \end{figure}
 
