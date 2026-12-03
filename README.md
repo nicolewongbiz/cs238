@@ -28,6 +28,20 @@ python scripts/evaluate.py --policies nearest greedy sarsop
 python scripts/evaluate.py --policies greedy rollout pomcp --episodes 200 --jobs 0
 ```
 
+### Running on FarmShare
+
+Long sweeps use every core for minutes to hours. On Stanford FarmShare, run them as a batch job instead of on the login node:
+
+```bash
+ssh <sunet>@login.farmshare.stanford.edu   # check the FarmShare docs for the current login host
+git clone https://github.com/nicolewongbiz/cs238.git && cd cs238 && git checkout hazards
+module avail python   # load a Python >= 3.10 module if the system python is older
+python3 -m venv .venv && source .venv/bin/activate && pip install -e '.[dev]'
+sbatch scripts/farmshare/pareto.sbatch 500   # results/slurm-<job>.out, results/pareto_hazard0.15.*
+```
+
+Results don't depend on the number of workers, so a FarmShare run reproduces local numbers exactly for the same seed and episode count. Inside Slurm, pass `--jobs $SLURM_CPUS_PER_TASK`, because `--jobs 0` counts every core on the node.
+
 ## Layout
 
 | Path | Contents |
@@ -102,6 +116,35 @@ Standard errors are 0.1–0.3 (0.8 for failing greedy). All policies except batt
 - **At capacity 8 no science is affordable.** The optimal plan is to drive straight home (8.15 = 10·0.95⁴); rollout finds it, while greedy-battery wastes steps checking first.
 - **CVaR never helps, as on the big map,** because battery outcomes are deterministic. That is the motivation for stochastic terrain hazards.
 
+## Terrain hazards and risk-aware planning (RockSample(7,8) + hazards)
+
+Each cell except the start and rock cells is hidden **safe**, **rough** or a **trap**: hazardous with prior 0.15, and a hazardous cell is a trap with probability 0.3. Entering a trap immobilizes the rover (−100, mission fails). Every move reveals whether the cell entered is hazardous, and four scan actions give a 90%-accurate hazardous-or-not reading of a neighbouring cell. A mission **fails** if the rover does not return to base, including timing out.
+
+Baselines: `greedy` ignores hazards; `greedy-cautious` prefers lower-risk moves and scans an uncertain cell once before entering it. All rollout planners use greedy-cautious as their base, with three additions that turned out to be necessary:
+
+- **Exact immediate risk.** The chance that the next step itself fails (moving into a possible trap) is computed from the belief; rollouts only simulate the rest of the mission, in worlds where the rover survives that step. With 20 sampled worlds, a specific neighbouring trap often appears in none of them.
+- **Switching rule** (`switch_z=2`): keep the base action unless another is better by 2 paired standard errors. Without it, −100 outcomes make value estimates noisy enough that rollout dithers and does worse than its base.
+- **Return-home option**: also score "stop exploring and drive home now." One-step lookahead over an exploring base policy otherwise can't represent ending the mission early, the main way to trade science for safety.
+
+![Science vs. failure rate](report/figures/pareto_hazard0.15.png)
+
+`python scripts/pareto.py && python scripts/plot_pareto.py`: 200 paired missions per point, standard errors about ±2.5 points of failure rate and ±1.2 science.
+
+| Policy | Science per mission | Failed | Steps |
+|---|---|---|---|
+| greedy | 28.55 | 34.5% | 25.4 |
+| greedy-cautious | 31.20 | 22.5% | 36.5 |
+| rollout (mean) | 30.55 | 15.0% | 41.8 |
+| rollout, CVaR 0.5 | 28.40 | 11.5% | 61.8 |
+| rollout, CVaR 0.2 / 0.1 / 0.05 | 15.70 / 10.90 / 7.95 | 14.0 / 30.0 / 60.0% | 84 / 117 / 155 |
+| rollout, chance δ = 0.3 | 30.30 | 12.5% | 43.5 |
+| rollout, chance δ = 0.2 / 0.1 / 0.05 / 0 | 24.15 / 20.45 / 24.15 / 25.45 | 16.5 / 10.0 / 13.0 / 22.5% | 43–79 |
+
+- **Planning cuts failures well below the heuristics:** greedy 34.5% → greedy-cautious 22.5% → rollout 15%, for about the same science.
+- **Moderate risk aversion is nearly free:** CVaR 0.5 and chance δ = 0.3 bring failures to 11.5–12.5% for 0–2 points of science. The Pareto frontier runs from δ = 0.1 (10% failures, 20.5 science) through CVaR 0.5 and δ = 0.3 to rollout (mean).
+- **Extreme risk aversion backfires.** CVaR α ≤ 0.1 judges each action by its worst one or two sampled missions, where every option, including going home, can end in a trap. It stalls (117–155 steps) and times out, which counts as failure. The chance constraint is not monotone in δ: with 20 rollouts, failure estimates come in steps of 0.05, and when no action meets δ the planner falls back to the safest option.
+- **Limitation:** the chance constraint is checked per decision, on the estimated failure probability of the rest of the mission, not as a guarantee over the whole mission.
+
 ## Roadmap
 
 - [x] RockSample environment, exact belief, baseline policies, evaluation harness
@@ -111,7 +154,8 @@ Standard errors are 0.1–0.3 (0.8 for failing greedy). All policies except batt
 - [x] Rollout-lookahead planner with CVaR risk scoring in `rover/planners.py`
 - [x] POMCP planner (needs more simulations or speed to beat greedy)
 - [x] Battery budget: per-action energy use, failure if depleted before returning
-- [ ] Terrain hazards: hidden hazard classes per cell, stochastic delay or immobilization, noisy hazard scans
+- [x] Terrain hazards: hidden safe/rough/trap cells, immobilization, noisy hazard scans
+- [x] Chance-constrained rollout and science vs. failure Pareto frontier (status-update feedback)
 - [ ] Experiments: sweeps over sensor noise (`sensor_half_eff_dist`) and hazard probability, science–safety tradeoff plots
 - [ ] *Extension:* continuous dynamics with a CBF safety filter
 

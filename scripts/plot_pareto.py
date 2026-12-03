@@ -65,7 +65,7 @@ def main():
 
     def series(pts, color, marker, label):
         xs, ys = [r["x"] for r in pts], [r["science"] for r in pts]
-        ax.plot(xs, ys, color=color, linewidth=1.5, zorder=2)
+        ax.plot(xs, ys, color=color, linewidth=1.0, alpha=0.55, zorder=2)
         ax.errorbar(xs[1:], ys[1:], xerr=[r["xe"] for r in pts[1:]], yerr=[r["science_stderr"] for r in pts[1:]],
                     fmt="none", ecolor=color, elinewidth=0.8, alpha=0.45, zorder=2)
         ax.plot(xs[1:], ys[1:], linestyle="none", marker=marker, markersize=7, color=color,
@@ -74,26 +74,38 @@ def main():
     series(cvar, CVAR, "o", "Rollout, CVaR$_\\alpha$")
     series(chance, CHANCE, "s", "Rollout, chance constraint $\\delta$")
 
-    def point(r, marker, label, dx=0.6, dy=0.6, ha="left"):
+    def label(r, text, offset, ha="left", va="center", color=TEXT_2, size=7):
+        ax.annotate(text, (r["x"], r["science"]), xytext=offset, textcoords="offset points",
+                    ha=ha, va=va, color=color, fontsize=size, zorder=5)
+
+    def point(r, marker, text, offset, ha="left"):
         ax.errorbar(r["x"], r["science"], xerr=r["xe"], yerr=r["science_stderr"], fmt="none",
                     ecolor=NEUTRAL, elinewidth=0.8, alpha=0.45, zorder=2)
         ax.plot(r["x"], r["science"], marker=marker, markersize=8, color=NEUTRAL, markeredgecolor=SURFACE,
                 markeredgewidth=1.5, linestyle="none", zorder=4)
-        ax.annotate(label, (r["x"], r["science"]), xytext=(r["x"] + dx, r["science"] + dy),
-                    color=TEXT, fontsize=8, ha=ha, zorder=5)
+        label(r, text, offset, ha=ha, color=TEXT, size=8)
 
-    point(mean, "D", "rollout (mean)")
+    point(mean, "D", "rollout (mean)", (6, -9))
     for r in by("baseline"):
-        point(r, "^", r["param"])
+        point(r, "^", r["param"], (0, 10) if r["param"] == "greedy-cautious" else (7, 0),
+              ha="center" if r["param"] == "greedy-cautious" else "left")
 
-    for pts, sym, color in ((cvar, "\\alpha", CVAR), (chance, "\\delta", CHANCE)):
-        for r in pts[1:]:
-            ax.annotate(f"${sym}$={float(r['param']):g}", (r["x"], r["science"]), xytext=(4, -10),
-                        textcoords="offset points", color=TEXT_2, fontsize=7, zorder=5)
+    # Parameter labels: chance-constraint points above, CVaR points to the right
+    # (points near the right edge to the left), so neighbours don't collide.
+    x_max = max(r["x"] for r in rows)
+    for r in chance[1:]:
+        crowded = any(o is not r and 0 < o["x"] - r["x"] < 5 and abs(o["science"] - r["science"]) < 1.5
+                      for o in chance[1:])  # a neighbour just to the right: label on the left instead
+        label(r, f"$\\delta$={float(r['param']):g}", (-7, 0) if crowded else (0, 9),
+              ha="right" if crowded else "center")
+    for r in cvar[1:]:
+        near_edge = r["x"] > 0.85 * x_max
+        label(r, f"$\\alpha$={float(r['param']):g}", (-7, 0) if near_edge else (7, 0), ha="right" if near_edge else "left")
 
     ax.set_xlabel("Mission failure rate (%)  ← safer")
     ax.set_ylabel("Science per mission (sample reward)")
-    ax.legend(loc="lower right", frameon=False, fontsize=8)
+    ax.legend(loc="center right", frameon=False, fontsize=8)
+    ax.set_xlim(left=0)
     haz, stuck, eps = rows[0]["hazard_prob"], rows[0]["stuck_prob"], rows[0]["episodes"]
     ax.set_title(f"Science vs. failure: hazard prior {float(haz):g}, P(stuck) {float(stuck):g}, "
                  f"{eps} paired missions", fontsize=9, color=TEXT, loc="left")
