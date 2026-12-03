@@ -16,11 +16,8 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
-
-# Roles (validated light-mode palette: CVaR and chance-constrained families).
-TEXT, TEXT_2, GRID, SURFACE = "#191919", "#666666", "#e6e6e6", "#ffffff"
-FRONTIER, NEUTRAL = "#c4c4c4", "#4d4d4d"
-CVAR, CHANCE = "#257de0", "#f47230"
+from plot_style import REFERENCE as FRONTIER  # noqa: E402  (one style for every figure)
+from plot_style import SURFACE, TEXT, TEXT_2, apply_rc, style, style_axes  # noqa: E402
 
 
 def load(path):
@@ -118,16 +115,9 @@ def main():
     cvar = [mean] + sorted(by("cvar"), key=lambda r: -float(r["param"]))
     chance = [mean] + sorted(by("chance"), key=lambda r: -float(r["param"]))
 
-    plt.rcParams.update({"font.size": 9 * FONT_SCALE, "text.color": TEXT, "axes.labelcolor": TEXT,
-                         "xtick.color": TEXT_2, "ytick.color": TEXT_2, "font.family": "sans-serif"})
+    apply_rc(FONT_SCALE)
     fig, ax = plt.subplots(figsize=size, facecolor=SURFACE)
-    ax.set_facecolor(SURFACE)
-    ax.grid(True, color=GRID, linewidth=0.75)
-    ax.set_axisbelow(True)
-    for side in ("top", "right"):
-        ax.spines[side].set_visible(False)
-    for side in ("left", "bottom"):
-        ax.spines[side].set_color(GRID)
+    style_axes(ax, grid_axis="both")
 
     front = pareto_front(rows)
     ax.step([r["x"] for r in front], [r["science"] for r in front], where="post",
@@ -141,18 +131,19 @@ def main():
         ax.plot(xs[1:], ys[1:], linestyle="none", marker=marker, markersize=7, color=color,
                 markeredgecolor=SURFACE, markeredgewidth=1.5, zorder=3, label=label)
 
-    series(cvar, CVAR, "o", "Rollout, CVaR$_\\alpha$")
-    series(chance, CHANCE, "s", "Rollout, chance constraint $\\delta$")
+    series(cvar, *style("cvar")[:2], "Rollout, CVaR$_\\alpha$")
+    series(chance, *style("chance")[:2], "Rollout, chance constraint $\\delta$")
 
-    def point(r, marker):
+    def point(r, policy):
+        color, marker, _ = style(policy)
         ax.errorbar(r["x"], r["science"], xerr=r["xe"], yerr=r["science_stderr"], fmt="none",
-                    ecolor=NEUTRAL, elinewidth=0.8, alpha=0.45, zorder=2)
-        ax.plot(r["x"], r["science"], marker=marker, markersize=8, color=NEUTRAL, markeredgecolor=SURFACE,
+                    ecolor=color, elinewidth=0.8, alpha=0.45, zorder=2)
+        ax.plot(r["x"], r["science"], marker=marker, markersize=8, color=color, markeredgecolor=SURFACE,
                 markeredgewidth=1.5, linestyle="none", zorder=4)
 
-    point(mean, "D")
+    point(mean, "rollout")
     for r in by("baseline"):
-        point(r, "^")
+        point(r, r["param"])  # the baseline's policy name: greedy, greedy-cautious
 
     ax.set_xlabel("Mission failure rate (%)  ← safer")
     ax.set_ylabel("Science per mission (sample reward)")

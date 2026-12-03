@@ -2,8 +2,8 @@
 
     python scripts/plot_hazard_sweep.py report/figures/pareto_hazard*.csv
 
-Writes report/figures/hazard_sweep.{pdf,png} (or --out). Colors match
-plot_pareto.py: CVaR blue, chance constraint orange, neutrals for the rest.
+Writes report/figures/hazard_sweep.{pdf,png} (or --out). Colors and markers
+come from plot_style.py, so every policy looks the same as in the other figures.
 """
 
 import argparse
@@ -14,14 +14,14 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
+from plot_style import SURFACE, TEXT_2, apply_rc, color, marker, style_axes  # noqa: E402  (one style for every figure)
 
-TEXT, TEXT_2, GRID, SURFACE = "#191919", "#666666", "#e6e6e6", "#ffffff"
-# (family, param) -> (label, color, marker)
+# (family, param) -> (label, style key in plot_style.POLICY)
 SERIES = {
-    ("baseline", "greedy-cautious"): ("greedy-cautious", "#9a9a9a", "^"),
-    ("rollout", "mean"): ("rollout (mean)", "#4d4d4d", "D"),
-    ("cvar", "0.5"): ("CVaR α=0.5", "#257de0", "o"),
-    ("chance", "0.3"): ("chance δ=0.3", "#f47230", "s"),
+    ("baseline", "greedy-cautious"): ("greedy-cautious", "greedy-cautious"),
+    ("rollout", "mean"): ("rollout (mean)", "rollout"),
+    ("cvar", "0.5"): ("CVaR α=0.5", "cvar"),
+    ("chance", "0.3"): ("chance δ=0.3", "chance"),
 }
 
 
@@ -45,28 +45,21 @@ def main():
     rows = load(args.csvs)
     probs = sorted({r["hazard_prob"] for r in rows})
 
-    plt.rcParams.update({"font.size": 9, "text.color": TEXT, "axes.labelcolor": TEXT,
-                         "xtick.color": TEXT_2, "ytick.color": TEXT_2})
+    apply_rc()
     fig, axes = plt.subplots(1, 2, figsize=(7.0, 3.0), facecolor=SURFACE)
     panels = (("failure_rate", "failure_stderr", 100, "Mission failure rate (%)"),
               ("science", "science_stderr", 1, "Science per mission"))
     for ax, (key, err, scale, ylabel) in zip(axes, panels):
-        ax.set_facecolor(SURFACE)
-        ax.grid(True, axis="y", color=GRID, linewidth=0.75)
-        ax.set_axisbelow(True)
-        for side in ("top", "right"):
-            ax.spines[side].set_visible(False)
-        for side in ("left", "bottom"):
-            ax.spines[side].set_color(GRID)
-        for (family, param), (label, color, marker) in SERIES.items():
+        style_axes(ax)
+        for (family, param), (label, policy) in SERIES.items():
             pts = sorted((r for r in rows if r["family"] == family and r["param"] == param),
                          key=lambda r: r["hazard_prob"])
             if not pts:
                 continue
             xs = [r["hazard_prob"] for r in pts]
             ys = [scale * r[key] for r in pts]
-            ax.errorbar(xs, ys, yerr=[scale * r[err] for r in pts], color=color, linewidth=2, elinewidth=0.8,
-                        capsize=0, marker=marker, markersize=7, markeredgecolor=SURFACE, markeredgewidth=1.5,
+            ax.errorbar(xs, ys, yerr=[scale * r[err] for r in pts], color=color(policy), linewidth=2, elinewidth=0.8,
+                        capsize=0, marker=marker(policy), markersize=7, markeredgecolor=SURFACE, markeredgewidth=1.5,
                         label=label)
         ax.set_xticks(probs)
         ax.set_xticklabels([f"{p:g}" for p in probs])
