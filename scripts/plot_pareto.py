@@ -13,6 +13,7 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
 
 # Roles (validated light-mode palette: CVaR and chance-constrained families).
 TEXT, TEXT_2, GRID, SURFACE = "#191919", "#666666", "#e6e6e6", "#ffffff"
@@ -38,6 +39,62 @@ def pareto_front(rows):
                    and (o["science"] > r["science"] or o["x"] < r["x"]) for o in rows)
     ]
     return sorted(front, key=lambda r: r["x"])
+
+
+# Label positions to try, in order: (dx, dy) in points, horizontal alignment.
+CANDIDATES = [((7, 0), "left"), ((0, 9), "center"), ((-7, 0), "right"), ((0, -10), "center"),
+              ((6, 8), "left"), ((-6, 8), "right"), ((6, -9), "left"), ((-6, -9), "right")]
+
+
+def place_labels(fig, ax, legend, rows, mean, cvar, chance, baselines, front):
+    """Put each label at the first candidate position whose text box hits no
+    marker, series line, legend or earlier label (else the least-crowded one)."""
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    to_px = ax.transData.transform
+    markers = [to_px((r["x"], r["science"])) for r in rows]
+    lines = []
+    for pts in (cvar, chance, front):  # sample the polylines every few pixels
+        xy = [to_px((r["x"], r["science"])) for r in pts]
+        for (x0, y0), (x1, y1) in zip(xy, xy[1:]):
+            n = max(2, int(np.hypot(x1 - x0, y1 - y0) / 3))
+            lines += [(x0 + (x1 - x0) * k / n, y0 + (y1 - y0) * k / n) for k in range(n + 1)]
+    marker_r = 5 * fig.dpi / 72
+    placed = [legend.get_window_extent(renderer)]
+    axes_box = ax.get_window_extent(renderer)
+
+    def clashes(box, own):
+        hits = sum(box.x0 - marker_r < x < box.x1 + marker_r and box.y0 - marker_r < y < box.y1 + marker_r
+                   for (x, y) in markers if np.hypot(x - own[0], y - own[1]) > 1)
+        hits += sum(box.x0 < x < box.x1 and box.y0 < y < box.y1 for (x, y) in lines) > 0
+        hits += sum(box.overlaps(b) for b in placed)
+        hits += 5 * (box.x0 < axes_box.x0 or box.x1 > axes_box.x1 or box.y1 > axes_box.y1)
+        return hits
+
+    def put(r, text, color, size):
+        own = to_px((r["x"], r["science"]))
+        best = None
+        for offset, ha in CANDIDATES:
+            ann = ax.annotate(text, (r["x"], r["science"]), xytext=offset, textcoords="offset points",
+                              ha=ha, va="center", color=color, fontsize=size, zorder=5)
+            box = ann.get_window_extent(renderer)
+            score = clashes(box, own)
+            if best is None or score < best[0]:
+                if best is not None:
+                    best[1].remove()
+                best = (score, ann, box)
+            else:
+                ann.remove()
+            if score == 0:
+                break
+        placed.append(best[2])
+
+    put(mean, "rollout (mean)", TEXT, 8)
+    for r in baselines:
+        put(r, r["param"], TEXT, 8)
+    for pts, sym in ((chance, "\\delta"), (cvar, "\\alpha")):
+        for r in pts[1:]:
+            put(r, f"${sym}$={float(r['param']):g}", TEXT_2, 7)
 
 
 def main():
@@ -74,42 +131,25 @@ def main():
     series(cvar, CVAR, "o", "Rollout, CVaR$_\\alpha$")
     series(chance, CHANCE, "s", "Rollout, chance constraint $\\delta$")
 
-    def label(r, text, offset, ha="left", va="center", color=TEXT_2, size=7):
-        ax.annotate(text, (r["x"], r["science"]), xytext=offset, textcoords="offset points",
-                    ha=ha, va=va, color=color, fontsize=size, zorder=5)
-
-    def point(r, marker, text, offset, ha="left"):
+    def point(r, marker):
         ax.errorbar(r["x"], r["science"], xerr=r["xe"], yerr=r["science_stderr"], fmt="none",
                     ecolor=NEUTRAL, elinewidth=0.8, alpha=0.45, zorder=2)
         ax.plot(r["x"], r["science"], marker=marker, markersize=8, color=NEUTRAL, markeredgecolor=SURFACE,
                 markeredgewidth=1.5, linestyle="none", zorder=4)
-        label(r, text, offset, ha=ha, color=TEXT, size=8)
 
-    point(mean, "D", "rollout (mean)", (6, -9))
+    point(mean, "D")
     for r in by("baseline"):
-        point(r, "^", r["param"], (0, 10) if r["param"] == "greedy-cautious" else (7, 0),
-              ha="center" if r["param"] == "greedy-cautious" else "left")
-
-    # Parameter labels: chance-constraint points above, CVaR points to the right
-    # (points near the right edge to the left), so neighbours don't collide.
-    x_max = max(r["x"] for r in rows)
-    for r in chance[1:]:
-        crowded = any(o is not r and 0 < o["x"] - r["x"] < 5 and abs(o["science"] - r["science"]) < 1.5
-                      for o in chance[1:])  # a neighbour just to the right: label on the left instead
-        label(r, f"$\\delta$={float(r['param']):g}", (-7, 0) if crowded else (0, 9),
-              ha="right" if crowded else "center")
-    for r in cvar[1:]:
-        near_edge = r["x"] > 0.85 * x_max
-        label(r, f"$\\alpha$={float(r['param']):g}", (-7, 0) if near_edge else (7, 0), ha="right" if near_edge else "left")
+        point(r, "^")
 
     ax.set_xlabel("Mission failure rate (%)  ← safer")
     ax.set_ylabel("Science per mission (sample reward)")
-    ax.legend(loc="center right", frameon=False, fontsize=8)
+    legend = ax.legend(loc="center right", frameon=False, fontsize=8)
     ax.set_xlim(left=0)
     haz, stuck, eps = rows[0]["hazard_prob"], rows[0]["stuck_prob"], rows[0]["episodes"]
     ax.set_title(f"Science vs. failure: hazard prior {float(haz):g}, P(stuck) {float(stuck):g}, "
                  f"{eps} paired missions", fontsize=9, color=TEXT, loc="left")
     fig.tight_layout()
+    place_labels(fig, ax, legend, rows, mean, cvar, chance, by("baseline"), front)
     for ext in ("pdf", "png"):
         fig.savefig(path.with_suffix(f".{ext}"), dpi=200, facecolor=SURFACE)
     print(f"wrote {path.with_suffix('.pdf')} and .png")

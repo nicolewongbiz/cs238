@@ -133,22 +133,23 @@ Baselines: `greedy` ignores hazards; `greedy-cautious` prefers lower-risk moves 
 
 ![Science vs. failure rate](report/figures/pareto_hazard0.15.png)
 
-`python scripts/pareto.py && python scripts/plot_pareto.py`: 200 paired missions per point, standard errors about ±2.5 points of failure rate and ±1.2 science.
+`python scripts/pareto.py --episodes 500` (run on FarmShare) then `python scripts/plot_pareto.py`: 500 paired missions per point, standard errors about ±1.5 points of failure rate and ±0.7 science.
 
 | Policy | Science per mission | Failed | Steps |
 |---|---|---|---|
-| greedy | 28.55 | 34.5% | 25.4 |
-| greedy-cautious | 31.20 | 22.5% | 36.5 |
-| rollout (mean) | 30.55 | 15.0% | 41.8 |
-| rollout, CVaR 0.5 | 28.40 | 11.5% | 61.8 |
-| rollout, CVaR 0.2 / 0.1 / 0.05 | 15.70 / 10.90 / 7.95 | 14.0 / 30.0 / 60.0% | 84 / 117 / 155 |
-| rollout, chance δ = 0.3 | 30.30 | 12.5% | 43.5 |
-| rollout, chance δ = 0.2 / 0.1 / 0.05 / 0 | 24.15 / 20.45 / 24.15 / 25.45 | 16.5 / 10.0 / 13.0 / 22.5% | 43–79 |
+| greedy | 28.70 | 37.8% | 25.1 |
+| greedy-cautious | 31.24 | 26.6% | 35.8 |
+| rollout (mean) | 31.68 | 13.6% | 42.2 |
+| rollout, chance δ = 0.3 | 30.32 | 11.8% | 43.7 |
+| rollout, CVaR α = 0.5 | 28.26 | **9.6%** | 59.6 |
+| rollout, chance δ = 0.2 / 0.1 / 0.05 / 0 | 24.72 / 20.36 / 23.32 / 24.56 | 13.8 / 11.4 / 13.4 / 25.6% | 41–75 |
+| rollout, CVaR α = 0.2 / 0.1 / 0.05 | 15.76 / 10.86 / 8.76 | 12.6 / 31.6 / 58.6% | 85 / 121 / 155 |
 
-- **Planning cuts failures well below the heuristics:** greedy 34.5% → greedy-cautious 22.5% → rollout 15%, for about the same science.
-- **Moderate risk aversion is nearly free:** CVaR 0.5 and chance δ = 0.3 bring failures to 11.5–12.5% for 0–2 points of science. The Pareto frontier runs from δ = 0.1 (10% failures, 20.5 science) through CVaR 0.5 and δ = 0.3 to rollout (mean).
-- **Extreme risk aversion backfires.** CVaR α ≤ 0.1 judges each action by its worst one or two sampled missions, where every option, including going home, can end in a trap. It stalls (117–155 steps) and times out, which counts as failure. The chance constraint is not monotone in δ: with 20 rollouts, failure estimates come in steps of 0.05, and when no action meets δ the planner falls back to the safest option.
+- **Planning halves failures without costing science:** rollout gets slightly more science than greedy-cautious (31.7 vs 31.2) with half the failures (13.6% vs 26.6%). Hazard-blind greedy fails 37.8% of missions.
+- **Moderate risk aversion traces the frontier:** rollout (mean) → chance δ = 0.3 → CVaR α = 0.5. Each step gives up 1.4–2 points of science for about 2 points fewer failures, down to 9.6%.
+- **Extreme risk aversion backfires.** CVaR α ≤ 0.1 judges each action by its worst one or two sampled missions, where every option, including going home, can end in a trap. It stalls (121–155 steps) and times out, which counts as failure. The chance constraint is not monotone in δ: with 20 rollouts, failure estimates come in steps of 0.05, and when no action meets δ the planner falls back to the safest option.
 - **Limitation:** the chance constraint is checked per decision, on the estimated failure probability of the rest of the mission, not as a guarantee over the whole mission.
+- The 200-mission run gave the same picture (its first 200 missions are identical, by the paired seeding); 500 missions roughly halved the error bars and moved δ = 0.1 off the frontier.
 
 ## Roadmap
 
