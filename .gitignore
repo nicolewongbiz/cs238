@@ -27,3 +27,4 @@ third_party/
 .vscode/
 .idea/
 slurm-*.out
+*.zip

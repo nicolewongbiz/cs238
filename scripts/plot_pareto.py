@@ -1,8 +1,10 @@
 """Plot the science vs. failure-rate tradeoff from scripts/pareto.py output.
 
     python scripts/plot_pareto.py results/pareto_hazard0.15.csv
+    python scripts/plot_pareto.py report/figures/pareto_hazard0.15.csv --column   # one IEEE column
 
-Writes <csv stem>.pdf (for the report) and .png next to the CSV.
+Writes <csv stem>.pdf and .png next to the CSV; --column writes <stem>_col.*
+sized for a 3.5-inch two-column layout (with readable fonts) instead.
 """
 
 import csv
@@ -89,25 +91,36 @@ def place_labels(fig, ax, legend, rows, mean, cvar, chance, baselines, front):
                 break
         placed.append(best[2])
 
-    put(mean, "rollout (mean)", TEXT, 8)
+    s = FONT_SCALE
+    put(mean, "rollout (mean)", TEXT, 8 * s)
     for r in baselines:
-        put(r, r["param"], TEXT, 8)
+        put(r, r["param"], TEXT, 8 * s)
     for pts, sym in ((chance, "\\delta"), (cvar, "\\alpha")):
         for r in pts[1:]:
-            put(r, f"${sym}$={float(r['param']):g}", TEXT_2, 7)
+            put(r, f"${sym}$={float(r['param']):g}", TEXT_2, 7 * s)
+
+
+FONT_SCALE = 1.0
 
 
 def main():
-    path = Path(sys.argv[1] if len(sys.argv) > 1 else "results/pareto_hazard0.15.csv")
+    global FONT_SCALE
+    args = [a for a in sys.argv[1:] if a != "--column"]
+    column = "--column" in sys.argv[1:]
+    path = Path(args[0] if args else "results/pareto_hazard0.15.csv")
+    size = (3.5, 3.0) if column else (6.0, 3.9)
+    FONT_SCALE = 0.85 if column else 1.0
+    # Build names from the CSV name: Path.with_suffix would treat ".15" in "0.15" as an extension.
+    base = str(path)[: -len(path.suffix)] + ("_col" if column else "")
     rows = load(path)
     by = lambda fam: [r for r in rows if r["family"] == fam]  # noqa: E731
     mean = by("rollout")[0]
     cvar = [mean] + sorted(by("cvar"), key=lambda r: -float(r["param"]))
     chance = [mean] + sorted(by("chance"), key=lambda r: -float(r["param"]))
 
-    plt.rcParams.update({"font.size": 9, "text.color": TEXT, "axes.labelcolor": TEXT,
+    plt.rcParams.update({"font.size": 9 * FONT_SCALE, "text.color": TEXT, "axes.labelcolor": TEXT,
                          "xtick.color": TEXT_2, "ytick.color": TEXT_2, "font.family": "sans-serif"})
-    fig, ax = plt.subplots(figsize=(6.0, 3.9), facecolor=SURFACE)
+    fig, ax = plt.subplots(figsize=size, facecolor=SURFACE)
     ax.set_facecolor(SURFACE)
     ax.grid(True, color=GRID, linewidth=0.75)
     ax.set_axisbelow(True)
@@ -143,16 +156,17 @@ def main():
 
     ax.set_xlabel("Mission failure rate (%)  ← safer")
     ax.set_ylabel("Science per mission (sample reward)")
-    legend = ax.legend(loc="center right", frameon=False, fontsize=8)
+    legend = ax.legend(loc="center right", frameon=False, fontsize=8 * FONT_SCALE)
     ax.set_xlim(left=0)
     haz, stuck, eps = rows[0]["hazard_prob"], rows[0]["stuck_prob"], rows[0]["episodes"]
-    ax.set_title(f"Science vs. failure: hazard prior {float(haz):g}, P(stuck) {float(stuck):g}, "
-                 f"{eps} paired missions", fontsize=9, color=TEXT, loc="left")
+    if not column:  # in the report, the caption carries the setup
+        ax.set_title(f"Science vs. failure: hazard prior {float(haz):g}, P(stuck) {float(stuck):g}, "
+                     f"{eps} paired missions", fontsize=9, color=TEXT, loc="left")
     fig.tight_layout()
     place_labels(fig, ax, legend, rows, mean, cvar, chance, by("baseline"), front)
     for ext in ("pdf", "png"):
-        fig.savefig(path.with_suffix(f".{ext}"), dpi=200, facecolor=SURFACE)
-    print(f"wrote {path.with_suffix('.pdf')} and .png")
+        fig.savefig(f"{base}.{ext}", dpi=200, facecolor=SURFACE)
+    print(f"wrote {base}.pdf and .png")
 
 
 if __name__ == "__main__":

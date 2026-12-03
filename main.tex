@@ -1,31 +1,34 @@
-\documentclass[twoside,11pt]{article}
+\documentclass[conference]{IEEEtran}
 
-\usepackage{aa228-jmlr2e}
 \usepackage{amsmath}
 \usepackage{graphicx}
 \usepackage{booktabs}
 \usepackage{url}
+\usepackage{cite}
 \usepackage{cleveref}
-\usepackage{subcaption}
 
 % Figures live in report/figures/ in the repo; on Overleaf, upload them to figures/.
 \graphicspath{{report/figures/}{figures/}}
 
-% Final report: 4-6 pages, conference style (https://aa228.stanford.edu/final-project/).
-% The prose must be in our own words. Every TODO is ours to write; the %-notes
-% under each heading list facts and numbers to cover (full tables in README.md,
-% explanations in docs/walkthrough.md). Delete the notes before submitting.
+% Final report: 4-6 pages, conference style (https://aa228.stanford.edu/final-project/),
+% IEEE conference template. The prose must be in our own words. Every TODO is
+% ours to write; the %-notes under each heading list facts and numbers to cover
+% (full tables in README.md, explanations in docs/walkthrough.md). Delete the
+% notes before submitting.
 
 \begin{document}
 
 \title{Risk-Aware Scientific Exploration on Mars}
-\newcommand{\shorttitle}{Risk-Aware Mars Rover Exploration}
 
-\name{Nicole Wong}
-\email{nicolew6@stanford.edu}
-
-\name{Tamir Ovadia}
-\email{tamiro@stanford.edu}
+\author{
+\IEEEauthorblockN{Nicole Wong}
+\IEEEauthorblockA{Stanford University\\
+nicolew6@stanford.edu}
+\and
+\IEEEauthorblockN{Tamir Ovadia}
+\IEEEauthorblockA{Stanford University\\
+tamiro@stanford.edu}
+}
 
 \maketitle
 
@@ -38,6 +41,10 @@ TODO
 % (13.6% vs 26.6%) at equal science; frontier reaches 9.6% failures; extreme
 % risk aversion backfires.
 \end{abstract}
+
+\begin{IEEEkeywords}
+POMDP, risk-aware planning, rollout, CVaR, chance constraints, planetary rovers
+\end{IEEEkeywords}
 
 %===========================================
 \section{Introduction}
@@ -54,12 +61,10 @@ TODO
 %===========================================
 \section{Related Work}
 %===========================================
-TODO (sources to discuss: \citet{Smith2004}, \citet{Kurniawati2008}, \citet{Bertsekas1997}, \citet{Chang2004}, \citet{Silver2010}, \citet{Rockafellar2000}, \citet{Lee2018}, \citet{Kochenderfer2022})
-% Notes: RockSample benchmark \citep{Smith2004}; point-based offline solvers,
-% SARSOP \citep{Kurniawati2008}; online planning: rollout
-% \citep{Bertsekas1997}, multi-policy rollout \citep{Chang2004}, POMCP
-% \citep{Silver2010}; risk measures: CVaR \citep{Rockafellar2000};
-% constrained POMDP planning \citep{Lee2018}; textbook \citep{Kochenderfer2022}.
+TODO (sources to discuss: RockSample~\cite{Smith2004}, SARSOP~\cite{Kurniawati2008}, rollout~\cite{Bertsekas1997}, multi-policy rollout~\cite{Chang2004}, POMCP~\cite{Silver2010}, CVaR~\cite{Rockafellar2000}, constrained POMDPs~\cite{Lee2018}, textbook~\cite{Kochenderfer2022})
+% Notes: point-based offline solvers vs. online planning; risk measures
+% (CVaR) vs. chance constraints; where our per-decision chance constraint
+% sits relative to mission-level constrained planning (Lee et al.).
 
 %===========================================
 \section{Problem Formulation}
@@ -114,8 +119,11 @@ TODO
 %===========================================
 TODO
 
-\begin{table}[h]
-\centering\small
+\begin{table}[!t]
+\centering
+\caption{TODO caption.}
+% Notes: RockSample(7,8), discounted return mean +/- s.e.; 2000 missions (200 for rollout and POMCP).
+\label{tab:base}
 \begin{tabular}{lrc}
 \toprule
 Policy & Return & Good / bad samples \\
@@ -128,21 +136,24 @@ POMCP           & $16.14 \pm 0.36$  & 3.85 / 0.12 \\
 SARSOP          & $21.26 \pm 0.14$  & 3.83 / 0.10 \\
 \bottomrule
 \end{tabular}
-\caption{TODO caption. % RockSample(7,8), discounted return mean +/- s.e.; 2000 missions (200 for rollout and POMCP).
-}
-\label{tab:base}
 \end{table}
 
-\begin{figure*}[t]
+\begin{figure*}[!t]
 \centering
 \includegraphics[width=\textwidth]{sensor_half_eff_dist.pdf}
-\caption{TODO caption. % Sensor half-efficiency distance d_0 in {5,10,20,40}; 200 paired missions; greedy collapses (17.7 -> 8.4) while rollout degrades gracefully (18.2 -> 14.3).
-}
+\caption{TODO caption.}
+% Notes: sensor half-efficiency distance d_0 in {5,10,20,40}; 200 paired missions;
+% greedy collapses (17.7 -> 8.4) while rollout degrades gracefully (18.2 -> 14.3).
 \label{fig:sensor}
 \end{figure*}
 
-\begin{table}[h]
-\centering\small
+\begin{table}[!t]
+\centering
+\caption{TODO caption.}
+% Notes: RockSample(5,4) with a battery; discounted return over 1000 paired missions
+% (s.e. <= 0.3); no policy here ever strands; SARSOP re-solved per capacity and
+% converged except at 24.
+\label{tab:battery}
 \begin{tabular}{lrrr}
 \toprule
 Battery & Greedy-battery & Rollout & SARSOP \\
@@ -154,24 +165,22 @@ Battery & Greedy-battery & Rollout & SARSOP \\
 none & 16.06 & 15.88 & 17.45 \\
 \bottomrule
 \end{tabular}
-\caption{TODO caption. % RockSample(5,4) with a battery; discounted return over 1000 paired missions (s.e. <= 0.3); no policy here ever strands; SARSOP re-solved per capacity and converged except at 24.
-}
-\label{tab:battery}
 \end{table}
 
-\begin{figure}[h]
+\begin{figure}[!t]
 \centering
-\includegraphics[width=\linewidth]{pareto_hazard0.15.pdf}
-\caption{TODO caption. % Science vs. failure rate, hazard prior 0.15, 500 paired missions; frontier rollout (mean) -> chance delta=0.3 -> CVaR alpha=0.5 (9.6% failures).
-}
+\includegraphics[width=\linewidth]{pareto_hazard0.15_col.pdf}
+\caption{TODO caption.}
+% Notes: science vs. failure rate, hazard prior 0.15, 500 paired missions; frontier
+% rollout (mean) -> chance delta=0.3 -> CVaR alpha=0.5 (9.6% failures).
 \label{fig:pareto}
 \end{figure}
 
-% Hazard-prior summary (0.1 / 0.15 / 0.25): appears once FarmShare runs are in.
+% Hazard-prior summary (0.1 / 0.15 / 0.25): appears once hazard_sweep.pdf exists.
 \IfFileExists{report/figures/hazard_sweep.pdf}{\def\hazardfig{}}{}
 \IfFileExists{figures/hazard_sweep.pdf}{\def\hazardfig{}}{}
 \ifdefined\hazardfig
-\begin{figure}[h]
+\begin{figure}[!t]
 \centering
 \includegraphics[width=\linewidth]{hazard_sweep.pdf}
 \caption{TODO caption.}
@@ -212,6 +221,7 @@ TODO
 % write, test and debug code (which we reviewed, tested and can explain) and to
 % help draft the status update. This report is written in our own words.
 
+\bibliographystyle{IEEEtran}
 \bibliography{references}
 
 \end{document}
