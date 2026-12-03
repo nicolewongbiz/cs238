@@ -20,20 +20,7 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
-
-# Fixed color + marker per policy, so a policy looks the same in every figure
-# regardless of which other policies are plotted. Marker shape is a second cue
-# for colorblind and grayscale readers.
-STYLE = {
-    "greedy": ("#2a78d6", "o"),
-    "rollout": ("#eb6834", "s"),
-    "sarsop": ("#1baf7a", "D"),
-    "pomcp": ("#eda100", "^"),
-    "nearest": ("#e87ba4", "v"),
-    "greedy-battery": ("#008300", "P"),
-    "random": ("#6250d6", "X"),
-}
-FALLBACK = ("#5f5e5a", "o")
+from plot_style import GRID, SURFACE, TEXT, TEXT_2, apply_rc, style  # noqa: E402  (one style for every figure)
 
 LABELS = {
     "mean_return": "Discounted return",
@@ -49,8 +36,6 @@ PARAM_LABELS = {
     "sensor_half_eff_dist": "Sensor half-efficiency distance $d_0$",
     "battery_capacity": "Battery capacity",
 }
-
-INK, MUTED, GRID = "#1f1e1d", "#6b6a65", "#e4e2dc"
 
 
 def load(path: Path) -> tuple[str, dict[str, list[dict]]]:
@@ -78,10 +63,10 @@ def style_axis(ax) -> None:
     for side in ("top", "right"):
         ax.spines[side].set_visible(False)
     for side in ("left", "bottom"):
-        ax.spines[side].set_color(MUTED)
+        ax.spines[side].set_color(GRID)
         ax.spines[side].set_linewidth(0.8)
-    ax.tick_params(colors=MUTED, labelcolor=INK, labelsize=9)
-    ax.grid(axis="y", color=GRID, linewidth=0.8)
+    ax.tick_params(colors=TEXT_2, labelcolor=TEXT, labelsize=9)
+    ax.grid(axis="y", color=GRID, linewidth=0.75)
     ax.set_axisbelow(True)
 
 
@@ -92,29 +77,31 @@ def plot(path: Path, metrics: list[str], logx: bool, out: Path | None, title: st
     if not metrics:
         raise SystemExit(f"none of the requested metrics are columns of {path}")
 
-    fig, axes = plt.subplots(1, len(metrics), figsize=(4.2 * len(metrics), 3.4), squeeze=False)
+    apply_rc()
+    fig, axes = plt.subplots(1, len(metrics), figsize=(4.2 * len(metrics), 3.4), squeeze=False, facecolor=SURFACE)
     xs_all = sorted({float(r["value"]) for rs in by_policy.values() for r in rs})
     for ax, metric in zip(axes[0], metrics):
         style_axis(ax)
+        ax.set_facecolor(SURFACE)
         for policy, rs in by_policy.items():
-            color, marker = STYLE.get(policy, FALLBACK)
+            color, marker, label = style(policy)
             x = [float(r["value"]) for r in rs]
             y = [num(r, metric) for r in rs]
             yerr = [num(r, "stderr") for r in rs] if metric == "mean_return" else None
-            ax.errorbar(x, y, yerr=yerr, color=color, marker=marker, markersize=6, linewidth=2,
-                        capsize=3, elinewidth=1.2, markeredgecolor="white", markeredgewidth=1, label=policy)
+            ax.errorbar(x, y, yerr=yerr, color=color, marker=marker, markersize=7, linewidth=2,
+                        capsize=3, elinewidth=1.2, markeredgecolor=SURFACE, markeredgewidth=1, label=label)
         if logx:
             ax.set_xscale("log", base=2)
         ax.set_xticks(xs_all)
         ax.set_xticklabels([f"{v:g}" for v in xs_all])
         ax.minorticks_off()
-        ax.set_xlabel(PARAM_LABELS.get(param, param), color=INK, fontsize=10)
-        ax.set_ylabel(LABELS.get(metric, metric), color=INK, fontsize=10)
+        ax.set_xlabel(PARAM_LABELS.get(param, param), color=TEXT, fontsize=10)
+        ax.set_ylabel(LABELS.get(metric, metric), color=TEXT, fontsize=10)
     handles, labels = axes[0][0].get_legend_handles_labels()
     fig.legend(handles, labels, loc="upper center", ncol=len(labels), frameon=False, fontsize=9,
-               bbox_to_anchor=(0.5, 1.0), labelcolor=INK)
+               bbox_to_anchor=(0.5, 1.0), labelcolor=TEXT)
     if title:
-        fig.suptitle(title, y=1.08, color=INK, fontsize=11)
+        fig.suptitle(title, y=1.08, color=TEXT, fontsize=11)
     fig.tight_layout(rect=(0, 0, 1, 0.9))
 
     stem = out or path.with_suffix("")
@@ -122,7 +109,7 @@ def plot(path: Path, metrics: list[str], logx: bool, out: Path | None, title: st
     written = []
     for ext in (".png", ".pdf"):
         p = stem.with_suffix(ext)
-        fig.savefig(p, dpi=200, bbox_inches="tight")
+        fig.savefig(p, dpi=200, bbox_inches="tight", facecolor=SURFACE)
         written.append(p)
     plt.close(fig)
     return written
