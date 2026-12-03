@@ -37,11 +37,13 @@ ssh <sunet>@login.farmshare.stanford.edu        # SUNet password + Duo; SSH keys
 git clone https://github.com/nicolewongbiz/cs238.git && cd cs238 && git checkout hazards
 python3 -m venv .venv && source .venv/bin/activate && pip install -e '.[dev]'   # system python3 is 3.12
 sbatch scripts/farmshare/pareto.sbatch 500      # normal partition, 2 h; log in slurm-pareto-<job>.out
+sbatch scripts/farmshare/pareto.sbatch 500 0.25 # another hazard prior (own CSV/figure; jobs can run side by side)
 squeue -u $USER                                 # check on it
 ```
 
-Copy results back from your laptop through the transfer host:
-`scp '<sunet>@dtn.farmshare.stanford.edu:cs238/results/pareto_hazard0.15.*' report/figures/`
+Copy results back from your laptop through the transfer host, then plot the hazard-prior summary:
+`scp '<sunet>@dtn.farmshare.stanford.edu:cs238/results/pareto_hazard*' report/figures/`
+`python scripts/plot_hazard_sweep.py report/figures/pareto_hazard*.csv` (writes `report/figures/hazard_sweep.pdf`)
 
 Results don't depend on the number of workers, so a FarmShare run reproduces local numbers exactly for the same seed and episode count. Inside Slurm, pass `--jobs $SLURM_CPUS_PER_TASK`, because `--jobs 0` counts every core on the node.
 
