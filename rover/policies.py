@@ -4,6 +4,8 @@ Proposal mapping:
   (1) fixed / nearest-target      -> NearestTargetPolicy
   (2) greedy expected-science/cost -> GreedyExpectedValuePolicy
       ... with a return-home rule      -> BatteryAwareGreedyPolicy
+      ... that also avoids hazards     -> CautiousGreedyPolicy
+  return home now (cautiously)         -> ReturnHomePolicy (used by rollout's home option)
   (3) risk-aware belief planner    -> rover/planners.py (RolloutPlanner)
 """
 
@@ -12,7 +14,7 @@ from __future__ import annotations
 import numpy as np
 
 from .belief import RockBelief
-from .env import EAST, NORTH, SAMPLE, SOUTH, WEST, RockSampleEnv, State
+from .env import EAST, MOVES, NORTH, SAMPLE, SOUTH, WEST, RockSampleEnv, State
 
 
 class Policy:
@@ -118,8 +120,12 @@ class GreedyExpectedValuePolicy(Policy):
         ]
         best = max(range(len(scores)), key=scores.__getitem__)  # first max, like np.argmax
         if scores[best] > 0:
-            return move_toward(pos, cfg.rocks[best])
-        return EAST
+            return self._move(belief, cfg.rocks[best])
+        return self._move(belief, None)
+
+    def _move(self, belief, target: tuple[int, int] | None) -> int:
+        """Next action toward `target`, or toward base (east) if None."""
+        return EAST if target is None else move_toward(belief.pos, target)
 
 
 class BatteryAwareGreedyPolicy(GreedyExpectedValuePolicy):
@@ -133,9 +139,15 @@ class BatteryAwareGreedyPolicy(GreedyExpectedValuePolicy):
 
     name = "greedy-battery"
 
-    def exit_energy(self, pos: tuple[int, int]) -> int:
-        """Energy to drive from `pos` off the east edge."""
-        return (self.env.cfg.grid_size - pos[0]) * self.env.cfg.move_energy
+    def exit_energy(self, pos: tuple[int, int], belief=None) -> int:
+        """Energy to drive from `pos` off the east edge, counting the extra
+        hazard energy for every cell on the way that might be hazardous."""
+        cfg = self.env.cfg
+        energy = (cfg.grid_size - pos[0]) * cfg.move_energy
+        if belief is not None and belief.p_hazard is not None:
+            path = ((x, pos[1]) for x in range(pos[0] + 1, cfg.grid_size))
+            energy += cfg.hazard_energy * sum(belief.p_hazard[self.env.cell(c)] > 0 for c in path)
+        return energy
 
     def act(self, belief):
         a = super().act(belief)
@@ -146,6 +158,68 @@ class BatteryAwareGreedyPolicy(GreedyExpectedValuePolicy):
         if env.is_stranded(s, a):
             return EAST
         sp, _ = env.transition(s, a)
-        if not sp.terminal and sp.battery < self.exit_energy(sp.pos):
+        if sp.terminal:
+            return a
+        battery = sp.battery
+        if a in MOVES and belief.p_hazard is not None and belief.p_hazard[env.cell(sp.pos)] > 0:
+            battery -= env.cfg.hazard_energy  # worst case: the cell entered is hazardous
+        if battery < self.exit_energy(sp.pos, belief):
             return EAST
         return a
+
+
+class CautiousGreedyPolicy(BatteryAwareGreedyPolicy):
+    """Hazard-aware greedy (with the return-home rule). Among the moves that bring
+    it closer to its goal, it takes the one into the cell least likely to be
+    hazardous, and it scans a cell once before entering it if that cell's hazard
+    is uncertain. Without hazards it is identical to greedy-battery.
+    """
+
+    name = "greedy-cautious"
+
+    def __init__(self, *args, scan_band: tuple[float, float] = (0.02, 0.98), **kwargs):
+        super().__init__(*args, **kwargs)
+        self.scan_lo, self.scan_hi = scan_band
+
+    def reset(self, env, rng=None):
+        super().reset(env, rng)
+        self.scanned: set[int] = set()
+
+    def _move(self, belief, target):
+        if belief.p_hazard is None:
+            return super()._move(belief, target)
+        env, (x, y) = self.env, belief.pos
+        if target is None:
+            options = [EAST]
+        else:  # moves that reduce the distance, x first (like move_toward)
+            options = [EAST if target[0] > x else WEST] if target[0] != x else []
+            options += [NORTH if target[1] > y else SOUTH] if target[1] != y else []
+
+        def next_cell(d):
+            dx, dy = MOVES[d]
+            n = env.cfg.grid_size
+            return (x + dx, y + dy) if 0 <= x + dx < n and 0 <= y + dy < n else None
+
+        def risk(d):
+            c = next_cell(d)
+            return 0.0 if c is None else belief.p_trap[env.cell(c)]
+
+        a = min(options, key=risk)  # first minimum keeps the x-first order on ties
+        c = next_cell(a)
+        if c is not None:
+            i = env.cell(c)
+            if belief.p_trap[i] > 0 and self.scan_lo < belief.p_hazard[i] < self.scan_hi and i not in self.scanned:
+                self.scanned.add(i)
+                return env.scan_action(a)
+        return a
+
+
+
+class ReturnHomePolicy(CautiousGreedyPolicy):
+    """Stop exploring: drive east to base, scanning an uncertain cell once before
+    entering it (like greedy-cautious heading home)."""
+
+    name = "return-home"
+
+    def act(self, belief):
+        return self._move(belief, None)

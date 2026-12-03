@@ -27,7 +27,7 @@ class EpisodeResult:
     good_samples: int
     bad_samples: int
     returned: bool  # exited the grid (returned to base)
-    failed: bool = False  # mission failure: stranded with a flat battery
+    failed: bool = False  # mission failure: did not return to base (stranded, immobilized, timed out, ...)
     energy_used: int = 0
 
 
@@ -43,20 +43,19 @@ def run_episode(
     disc, total, good, bad, t, returned, failed, energy = 0.0, 0.0, 0, 0, 0, False, False, 0
     while not s.terminal and t < env.cfg.max_steps:
         a = policy.act(b)
-        if env.is_stranded(s, a):
-            failed = True
-        else:
+        if not env.is_stranded(s, a):
             energy += env.energy_cost(a)
             if a == SAMPLE and (i := env.rock_at(s.pos)) is not None:
                 good += s.rocks[i]
                 bad += not s.rocks[i]
-        returned |= env.is_exit(s, a)
+        exiting = env.is_exit(s, a)
+        returned |= exiting
         sp, o, r = env.step(s, a, rng)
         disc += env.cfg.discount**t * r
         total += r
         b = b.update(env, a, o)
         s, t = sp, t + 1
-    return EpisodeResult(disc, total, t, good, bad, returned, failed, energy)
+    return EpisodeResult(disc, total, t, good, bad, returned, not returned, energy)
 
 
 def _run_episodes(env: RockSampleEnv, policy: Policy, seed: int, episodes: range) -> list[EpisodeResult]:
@@ -81,6 +80,10 @@ def evaluate(
             parts = pool.map(_run_episodes, *zip(*[(env, policy, seed, c) for c in chunks]))
         results = [r for part in parts for r in part]
     ret = np.array([r.discounted_return for r in results])
+    cfg = env.cfg
+    science = np.array([cfg.good_reward * r.good_samples + cfg.bad_penalty * r.bad_samples for r in results])
+    failed = np.array([r.failed for r in results], dtype=float)
+    se = (lambda x: x.std(ddof=1) / np.sqrt(len(x))) if len(results) > 1 else (lambda x: 0.0)
     return {
         "policy": policy.name,
         "mean_return": ret.mean(),
@@ -89,6 +92,9 @@ def evaluate(
         "good_samples": np.mean([r.good_samples for r in results]),
         "bad_samples": np.mean([r.bad_samples for r in results]),
         "steps": np.mean([r.steps for r in results]),
-        "failure_rate": np.mean([r.failed for r in results]),
+        "failure_rate": failed.mean(),
+        "failure_stderr": se(failed),
+        "science": science.mean(),  # undiscounted sample reward per mission
+        "science_stderr": se(science),
         "energy_used": np.mean([r.energy_used for r in results]),
     }

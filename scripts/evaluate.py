@@ -5,6 +5,8 @@
     python scripts/evaluate.py --policies greedy rollout --episodes 200 --rollouts 20 --risk-alpha 0.2
     python scripts/evaluate.py --policies greedy pomcp --episodes 200 --sims 1000 --jobs 0
     python scripts/evaluate.py --policies greedy-battery rollout --battery 30 --base greedy-battery --jobs 0
+    python scripts/evaluate.py --policies greedy-cautious rollout --hazard-prob 0.15 --base greedy-cautious \
+        --risk-delta 0.1 --jobs 0
 """
 
 import argparse
@@ -15,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from rover import (
     BatteryAwareGreedyPolicy,
+    CautiousGreedyPolicy,
     GreedyExpectedValuePolicy,
     NearestTargetPolicy,
     RandomPolicy,
@@ -29,6 +32,7 @@ POLICIES = {
     "nearest": NearestTargetPolicy,
     "greedy": GreedyExpectedValuePolicy,
     "greedy-battery": BatteryAwareGreedyPolicy,
+    "greedy-cautious": CautiousGreedyPolicy,
 }
 
 
@@ -40,15 +44,23 @@ def main():
     ap.add_argument("--sarsop-policy", default="results/rocksample.policy")
     ap.add_argument("--rollouts", type=int, default=20, help="rollouts per action (rollout planner)")
     ap.add_argument("--risk-alpha", type=float, default=1.0, help="CVaR level; 1.0 = risk-neutral mean")
+    ap.add_argument("--switch-z", type=float, default=0.0,
+                    help="rollout keeps the base action unless beaten by this many paired standard errors")
+    ap.add_argument("--risk-delta", type=float, default=None,
+                    help="chance constraint: max estimated P(mission failure) per decision (rollout)")
     ap.add_argument("--sims", type=int, default=1000, help="simulations per step (POMCP)")
     ap.add_argument("--exploration", type=float, default=10.0, help="UCB constant c (POMCP)")
     ap.add_argument("--jobs", type=int, default=1, help="worker processes; 0 = all cores")
     ap.add_argument("--battery", type=int, default=None, help="battery capacity (default: no battery)")
-    ap.add_argument("--base", choices=["greedy", "greedy-battery"], default="greedy",
+    ap.add_argument("--hazard-prob", type=float, default=None, help="prior P(hazard) per cell (default: no hazards)")
+    ap.add_argument("--stuck-prob", type=float, default=0.3, help="P(immobilized) entering a hazardous cell")
+    ap.add_argument("--base", choices=["greedy", "greedy-battery", "greedy-cautious"], default="greedy",
                     help="base policy simulated by the rollout / POMCP planners")
     args = ap.parse_args()
 
-    env = RockSampleEnv(RoverConfig(battery_capacity=args.battery))
+    env = RockSampleEnv(
+        RoverConfig(battery_capacity=args.battery, hazard_prob=args.hazard_prob, hazard_stuck_prob=args.stuck_prob)
+    )
     print(
         f"{'policy':<32} {'return':>16} {'returned':>9} {'failed':>7} {'good':>6} {'bad':>6} "
         f"{'steps':>7} {'energy':>7}"
@@ -60,7 +72,12 @@ def main():
             policy = SarsopPolicy.load(args.sarsop_policy, env)
         elif name == "rollout":
             policy = RolloutPlanner(
-                num_rollouts=args.rollouts, risk_alpha=args.risk_alpha, base_policy=POLICIES[args.base], seed=args.seed
+                num_rollouts=args.rollouts,
+                risk_alpha=args.risk_alpha,
+                risk_delta=args.risk_delta,
+                switch_z=args.switch_z,
+                base_policy=POLICIES[args.base],
+                seed=args.seed,
             )
         elif name == "pomcp":
             policy = POMCPPlanner(

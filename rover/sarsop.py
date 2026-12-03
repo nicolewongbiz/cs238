@@ -78,6 +78,8 @@ def config_probs(p_good: np.ndarray) -> np.ndarray:
 
 
 def write_pomdp(env: RockSampleEnv, path: str | os.PathLike) -> StateIndex:
+    if env.hazards_on:
+        raise NotImplementedError("SARSOP export does not support terrain hazards")
     idx = StateIndex(env)
     if idx.size > MAX_STATES:
         raise ValueError(
