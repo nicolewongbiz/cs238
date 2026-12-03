@@ -36,7 +36,7 @@ Long sweeps use every core for minutes to hours. On Stanford FarmShare ([docs](h
 ssh <sunet>@login.farmshare.stanford.edu        # SUNet password + Duo; SSH keys aren't supported
 git clone https://github.com/nicolewongbiz/cs238.git && cd cs238 && git checkout hazards
 python3 -m venv .venv && source .venv/bin/activate && pip install -e '.[dev]'   # system python3 is 3.12
-sbatch scripts/farmshare/pareto.sbatch 500      # normal partition, 2 h; log in results/slurm-<job>.out
+sbatch scripts/farmshare/pareto.sbatch 500      # normal partition, 2 h; log in slurm-pareto-<job>.out
 squeue -u $USER                                 # check on it
 ```
 

@@ -7,7 +7,7 @@
 #SBATCH --mem=8G
 #SBATCH --partition=normal
 #SBATCH --time=02:00:00
-#SBATCH --output=results/slurm-%j.out
+#SBATCH --output=slurm-pareto-%j.out
 set -euo pipefail
 EPISODES="${1:-500}"
 source .venv/bin/activate

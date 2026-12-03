@@ -26,3 +26,4 @@ third_party/
 .DS_Store
 .vscode/
 .idea/
+slurm-*.out
